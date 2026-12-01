@@ -1,0 +1,337 @@
+[
+  {
+    "id": "d6tab000000001",
+    "type": "tab",
+    "label": "D6 - Ingestion",
+    "disabled": false,
+    "info": "Ingestion des résultats D6 : MQTT (d6/results) -> validation -> InfluxDB."
+  },
+  {
+    "id": "d6broker00001",
+    "type": "mqtt-broker",
+    "name": "Mosquitto D6",
+    "broker": "mosquitto",
+    "port": "1883",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  },
+  {
+    "id": "d6c0000000001",
+    "type": "comment",
+    "z": "d6tab000000001",
+    "name": "1. Chaîne principale : d6/results -> validation -> InfluxDB",
+    "info": "",
+    "x": 280,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "d6n0000000001",
+    "type": "mqtt in",
+    "z": "d6tab000000001",
+    "name": "d6/results",
+    "topic": "d6/results",
+    "qos": "1",
+    "datatype": "auto-detect",
+    "broker": "d6broker00001",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 130,
+    "y": 100,
+    "wires": [
+      [
+        "d6n0000000002"
+      ]
+    ]
+  },
+  {
+    "id": "d6n0000000002",
+    "type": "function",
+    "z": "d6tab000000001",
+    "name": "Valider + line protocol",
+    "func": "// Validation du résultat reçu sur d6/results, puis conversion en line protocol InfluxDB\nconst d = msg.payload;\nconst errs = [];\n\nif (typeof d !== 'object' || d === null || Array.isArray(d)) {\n    errs.push('payload non JSON ou pas un objet');\n} else {\n    if (typeof d.id !== 'string' || !d.id) errs.push('id manquant');\n    if (!['local', 'edge', 'cloud'].includes(d.cible)) errs.push('cible invalide (local, edge ou cloud)');\n    if (typeof d.agent !== 'string' || !d.agent) errs.push('agent manquant');\n    if (typeof d.scenario !== 'string' || !d.scenario) errs.push('scenario manquant');\n    for (const k of ['latence', 'energie', 'reward']) {\n        if (typeof d[k] !== 'number' || !isFinite(d[k])) errs.push(k + ' invalide (nombre attendu)');\n    }\n    if (typeof d.deadline_respectee !== 'boolean') errs.push('deadline_respectee invalide (booléen attendu)');\n}\n\nif (errs.length > 0) {\n    node.status({ fill: 'red', shape: 'ring', text: errs[0] });\n    msg.payload = { erreurs: errs, recu: d };\n    return [null, msg];\n}\n\n// Échappement des valeurs de tags (espace, virgule, égal)\nconst esc = s => String(s).replace(/([ ,=])/g, '\\\\$1');\n\nlet ts = Date.parse(d.timestamp);\nif (isNaN(ts)) ts = Date.now();\nconst seed = (d.seed !== undefined && d.seed !== null) ? d.seed : 'na';\n\nconst line = 'resultats' +\n    ',agent=' + esc(d.agent) +\n    ',scenario=' + esc(d.scenario) +\n    ',cible=' + esc(d.cible) +\n    ',seed=' + esc(seed) +\n    ' latence=' + d.latence +\n    ',energie=' + d.energie +\n    ',reward=' + d.reward +\n    ',deadline_respectee=' + d.deadline_respectee +\n    ' ' + ts;\n\nconst base = env.get('INFLUX_URL') || 'http://influxdb:8086';\nconst org = env.get('INFLUX_ORG');\nconst bucket = env.get('INFLUX_BUCKET');\n\nmsg.url = base + '/api/v2/write?org=' + encodeURIComponent(org) +\n          '&bucket=' + encodeURIComponent(bucket) + '&precision=ms';\nmsg.headers = {\n    'Authorization': 'Token ' + env.get('INFLUX_TOKEN'),\n    'Content-Type': 'text/plain; charset=utf-8'\n};\nmsg.payload = line;\nnode.status({ fill: 'green', shape: 'dot', text: d.agent + ' / ' + d.cible });\nreturn [msg, null];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 370,
+    "y": 100,
+    "wires": [
+      [
+        "d6n0000000003"
+      ],
+      [
+        "d6n0000000006",
+        "d6n0000000007"
+      ]
+    ]
+  },
+  {
+    "id": "d6n0000000003",
+    "type": "http request",
+    "z": "d6tab000000001",
+    "name": "Écrire dans InfluxDB",
+    "method": "POST",
+    "ret": "txt",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 620,
+    "y": 80,
+    "wires": [
+      [
+        "d6n0000000004"
+      ]
+    ]
+  },
+  {
+    "id": "d6n0000000004",
+    "type": "function",
+    "z": "d6tab000000001",
+    "name": "Vérifier réponse (204)",
+    "func": "// InfluxDB répond 204 quand l'écriture a réussi\nif (msg.statusCode === 204) {\n    node.status({ fill: 'green', shape: 'dot', text: 'écrit (204)' });\n    return [msg, null];\n}\nnode.status({ fill: 'red', shape: 'ring', text: 'HTTP ' + msg.statusCode });\nmsg.payload = { statusCode: msg.statusCode, reponse: msg.payload };\nreturn [null, msg];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 850,
+    "y": 80,
+    "wires": [
+      [
+        "d6n0000000005"
+      ],
+      [
+        "d6n0000000006"
+      ]
+    ]
+  },
+  {
+    "id": "d6n0000000005",
+    "type": "debug",
+    "z": "d6tab000000001",
+    "name": "OK écrit",
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": true,
+    "complete": "statusCode",
+    "targetType": "msg",
+    "statusVal": "statusCode",
+    "statusType": "msg",
+    "x": 1070,
+    "y": 60,
+    "wires": []
+  },
+  {
+    "id": "d6n0000000006",
+    "type": "debug",
+    "z": "d6tab000000001",
+    "name": "ERREUR",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": true,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 1070,
+    "y": 120,
+    "wires": []
+  },
+  {
+    "id": "d6n0000000007",
+    "type": "mqtt out",
+    "z": "d6tab000000001",
+    "name": "d6/errors",
+    "topic": "d6/errors",
+    "qos": "0",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "d6broker00001",
+    "x": 620,
+    "y": 160,
+    "wires": []
+  },
+  {
+    "id": "d6c0000000002",
+    "type": "comment",
+    "z": "d6tab000000001",
+    "name": "2. Test : génère de faux résultats (seed = 0) qui passent par MQTT",
+    "info": "",
+    "x": 300,
+    "y": 240,
+    "wires": []
+  },
+  {
+    "id": "d6n0000000008",
+    "type": "inject",
+    "z": "d6tab000000001",
+    "name": "1 résultat de test",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "1",
+    "payloadType": "num",
+    "x": 150,
+    "y": 300,
+    "wires": [
+      [
+        "d6n0000000010"
+      ]
+    ]
+  },
+  {
+    "id": "d6n0000000009",
+    "type": "inject",
+    "z": "d6tab000000001",
+    "name": "50 résultats de test",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "50",
+    "payloadType": "num",
+    "x": 160,
+    "y": 350,
+    "wires": [
+      [
+        "d6n0000000010"
+      ]
+    ]
+  },
+  {
+    "id": "d6n0000000010",
+    "type": "function",
+    "z": "d6tab000000001",
+    "name": "Générer résultats de test",
+    "func": "// Génère N résultats de test (seed = 0 pour les repérer et les supprimer ensuite)\nconst n = Number(msg.payload) || 1;\nconst agents = ['DQN', 'PPO', 'tout_local', 'tout_cloud', 'aleatoire', 'glouton'];\nconst scenarios = ['charge_faible', 'charge_elevee'];\nconst cibles = ['local', 'edge', 'cloud'];\nconst base = { local: [300, 0.9], edge: [150, 0.5], cloud: [220, 0.3] };\nconst pick = a => a[Math.floor(Math.random() * a.length)];\nconst round = (x, p) => Math.round(x * p) / p;\n\nlet counter = flow.get('test_counter') || 0;\n\nfor (let i = 0; i < n; i++) {\n    counter++;\n    const cible = pick(cibles);\n    const [lat, en] = base[cible];\n    const latence = round(lat * (0.7 + Math.random() * 0.6), 10);\n    const energie = round(en * (0.7 + Math.random() * 0.6), 100);\n    node.send({\n        payload: {\n            id: 'test-' + String(counter).padStart(6, '0'),\n            timestamp: new Date().toISOString(),\n            cible: cible,\n            agent: pick(agents),\n            scenario: pick(scenarios),\n            latence: latence,\n            energie: energie,\n            deadline_respectee: latence <= 500,\n            reward: round(-(0.002 * latence + energie), 100),\n            seed: 0\n        }\n    });\n}\nflow.set('test_counter', counter);\nnode.status({ fill: 'blue', shape: 'dot', text: n + ' msg envoyé(s)' });\nreturn null;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 400,
+    "y": 320,
+    "wires": [
+      [
+        "d6n0000000011"
+      ]
+    ]
+  },
+  {
+    "id": "d6n0000000011",
+    "type": "mqtt out",
+    "z": "d6tab000000001",
+    "name": "d6/results",
+    "topic": "d6/results",
+    "qos": "1",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "d6broker00001",
+    "x": 650,
+    "y": 320,
+    "wires": []
+  },
+  {
+    "id": "d6c0000000003",
+    "type": "comment",
+    "z": "d6tab000000001",
+    "name": "3. Écoute de tout le trafic d6/# (pratique pour déboguer)",
+    "info": "",
+    "x": 270,
+    "y": 430,
+    "wires": []
+  },
+  {
+    "id": "d6n0000000012",
+    "type": "mqtt in",
+    "z": "d6tab000000001",
+    "name": "d6/#",
+    "topic": "d6/#",
+    "qos": "0",
+    "datatype": "auto-detect",
+    "broker": "d6broker00001",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 110,
+    "y": 490,
+    "wires": [
+      [
+        "d6n0000000013"
+      ]
+    ]
+  },
+  {
+    "id": "d6n0000000013",
+    "type": "debug",
+    "z": "d6tab000000001",
+    "name": "Trafic MQTT d6/#",
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "true",
+    "targetType": "full",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 360,
+    "y": 490,
+    "wires": []
+  }
+]
