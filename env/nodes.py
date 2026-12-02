@@ -1,4 +1,5 @@
 """Nœuds d'exécution Local / Edge / Cloud (package Edge–Cloud Infrastructure)."""
+from env.network import NetworkLink
 import math
 from abc import ABC, abstractmethod
 
@@ -85,38 +86,44 @@ class LocalNode(ExecutionNode):
 
 class EdgeServer(ExecutionNode):
     def __init__(self, node_id: int, cpu_capacity: float, network_latency: float,
-                 bandwidth: float, tx_power: float = 0.5, **kwargs):
+                 bandwidth: float, tx_power: float = 0.5,
+                 packet_loss: float = 0.0, **kwargs):
         super().__init__(node_id, NodeType.EDGE, cpu_capacity, **kwargs)
         self.network_latency = network_latency      # s
         self.bandwidth = bandwidth                  # Mbit/s
         self.tx_power = tx_power                    # W
+        self.link = NetworkLink(bandwidth=bandwidth, latency=network_latency,
+                                packet_loss=packet_loss)
 
     def transfer_time(self, task: Task) -> float:
-        return task.data_size / self.bandwidth + self.network_latency
+        return self.link.calculate_transfer_time(task.data_size)
 
     def energy(self, task: Task) -> float:
         return self.tx_power * self.transfer_time(task)
 
     def execute_at_edge(self, task: Task) -> Result:
         return self.execute_task(task)
-
-
+    
 class CloudServer(ExecutionNode):
     def __init__(self, node_id: int, cpu_capacity: float, network_latency: float,
-                 bandwidth: float, tx_power: float = 0.5, **kwargs):
+                 bandwidth: float, tx_power: float = 0.5,
+                 packet_loss: float = 0.0, **kwargs):
         super().__init__(node_id, NodeType.CLOUD, cpu_capacity, **kwargs)
         self.network_latency = network_latency
         self.bandwidth = bandwidth
         self.tx_power = tx_power
+        self.link = NetworkLink(bandwidth=bandwidth, latency=network_latency,
+                                packet_loss=packet_loss)
 
     def transfer_time(self, task: Task) -> float:
-        return task.data_size / self.bandwidth + self.network_latency
+        return self.link.calculate_transfer_time(task.data_size)
 
     def energy(self, task: Task) -> float:
         return self.tx_power * self.transfer_time(task)
 
     def execute_in_cloud(self, task: Task) -> Result:
         return self.execute_task(task)
+
 
 
 def build_nodes(path: str) -> dict:
