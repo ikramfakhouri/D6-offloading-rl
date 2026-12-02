@@ -29,3 +29,18 @@ def test_remaining_time():
 def test_requirements_keys():
     req = make_task().calculate_requirements()
     assert set(req) == {"data_size", "cpu_cycles", "deadline", "priority"}
+
+def test_generate_factory():
+    t = Task.generate(task_id=7, data_size=1.0, cpu_cycles=2.0, deadline=3.0)
+    assert t.task_id == 7 and t.priority == 1 and t.creation_time == 0.0
+
+def test_generate_factory():
+    t = Task.generate(
+        task_id=7,
+        data_size=1.0,
+        cpu_cycles=2.0,
+        deadline=3.0
+    )
+    assert t.task_id == 7
+    assert t.priority == 1
+    assert t.creation_time == 0.0
