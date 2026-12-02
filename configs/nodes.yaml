@@ -7,16 +7,18 @@ local:
   cpu_capacity: 1.0           # Gcycles/s
   energy_per_gcycle: 2.0      # joules par Gcycle de calcul
 
-edge:                          # 2 nœuds edge, comme dans le cluster k3d
+edge:
   - node_id: 1
     cpu_capacity: 4.0
-    network_latency: 0.010     # s
-    bandwidth: 50.0            # Mbit/s
-    tx_power: 0.5              # W (énergie de transmission)
+    network_latency: 0.010
+    bandwidth: 50.0
+    packet_loss: 0.0
+    tx_power: 0.5
   - node_id: 2
     cpu_capacity: 4.0
     network_latency: 0.010
     bandwidth: 50.0
+    packet_loss: 0.0
     tx_power: 0.5
 
 cloud:
@@ -24,4 +26,5 @@ cloud:
   cpu_capacity: 16.0
   network_latency: 0.080
   bandwidth: 20.0
+  packet_loss: 0.0
   tx_power: 0.5
