@@ -41,3 +41,16 @@ class Task:
             "deadline": self.deadline,
             "priority": self.priority,
         }
+
+    @classmethod
+    def generate(cls, task_id: int, data_size: float, cpu_cycles: float,
+             deadline: float, priority: int = 1,
+             creation_time: float = 0.0) -> "Task":
+        return cls(
+            task_id=task_id,
+            data_size=data_size,
+            cpu_cycles=cpu_cycles,
+            deadline=deadline,
+            priority=priority,
+            creation_time=creation_time
+        )
