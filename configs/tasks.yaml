@@ -1,0 +1,17 @@
+task_distribution: uniform
+random_seed: 0
+arrival_rate: 2.0
+
+data_size:
+  min: 0.5
+  max: 20.0
+
+cpu_cycles:
+  min: 0.1
+  max: 10.0
+
+deadline:
+  min: 0.5
+  max: 5.0
+
+priorities: [1, 2, 3]
