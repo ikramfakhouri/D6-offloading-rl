@@ -1,0 +1,30 @@
+load_window: 5.0        # une tâche occupant 1 s de nœud ajoute 1/5 de charge
+load_decay_rate: 0.5    # la charge décroît de façon exponentielle (par seconde)
+max_load: 0.95          # charge maximale (le nœud n'est jamais bloqué à 100 %)
+
+local:
+  node_id: 0
+  cpu_capacity: 1.0           # Gcycles/s
+  energy_per_gcycle: 2.0      # joules par Gcycle de calcul
+
+edge:
+  - node_id: 1
+    cpu_capacity: 4.0
+    network_latency: 0.010
+    bandwidth: 50.0
+    packet_loss: 0.0
+    tx_power: 0.5
+  - node_id: 2
+    cpu_capacity: 4.0
+    network_latency: 0.010
+    bandwidth: 50.0
+    packet_loss: 0.0
+    tx_power: 0.5
+
+cloud:
+  node_id: 3
+  cpu_capacity: 16.0
+  network_latency: 0.080
+  bandwidth: 20.0
+  packet_loss: 0.0
+  tx_power: 0.5
