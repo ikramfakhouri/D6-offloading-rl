@@ -12,6 +12,7 @@ import numpy as np
 from gymnasium import spaces
 
 from env.nodes import build_nodes
+from env.reward import RewardCalculator
 from env.task import TaskStatus
 from env.task_generator import TaskGenerator
 
@@ -25,16 +26,12 @@ OBSERVATION_FIELDS = (
 # Actions de l'agent (mêmes noms que le champ `cible` du contrat)
 ACTIONS = {0: "local", 1: "edge", 2: "cloud"}
 
-# Récompense PROVISOIRE (remplacée par RewardCalculator à la Tâche 7)
-ENERGY_WEIGHT = 0.1
-DEADLINE_PENALTY = 5.0
-
 
 class EdgeCloudEnvironment(gym.Env):
     metadata = {"render_modes": []}
 
     def __init__(self, num_tasks: int = 200, random_seed: int = 0,
-                 nodes_path=None, tasks_path=None,
+                 nodes_path=None, tasks_path=None, reward_path=None,
                  scenario: str = "default"):
         super().__init__()
         self.num_tasks = num_tasks
@@ -42,9 +39,11 @@ class EdgeCloudEnvironment(gym.Env):
         self.scenario = scenario
         self.nodes_path = str(nodes_path or CONFIGS / "nodes.yaml")
         self.tasks_path = str(tasks_path or CONFIGS / "tasks.yaml")
+        self.reward_path = str(reward_path or CONFIGS / "reward.yaml")
 
         self.task_generator = TaskGenerator.from_yaml(self.tasks_path)
         self.task_generator.set_seed(random_seed)
+        self.reward_calculator = RewardCalculator.from_yaml(self.reward_path)
 
         self.action_space = spaces.Discrete(len(ACTIONS))
         self.observation_space = spaces.Box(
@@ -54,6 +53,7 @@ class EdgeCloudEnvironment(gym.Env):
         self.current_task = None
         self._steps = 0
         self._last_result = None
+        self._last_task = None
         self._build_nodes()
 
     # ------------------------------------------------------------------ nœuds
@@ -93,17 +93,14 @@ class EdgeCloudEnvironment(gym.Env):
 
     # ------------------------------------------------------- coût et récompense
     def calculate_cost(self) -> float:
-        result = self._last_result
-        if result is None:
+        if self._last_result is None:
             return 0.0
-        return result.delay + ENERGY_WEIGHT * result.energy
+        return self.reward_calculator.cost(self._last_result, self._last_task)
 
     def calculate_reward(self) -> float:
-        result = self._last_result
-        if result is None:
+        if self._last_result is None:
             return 0.0
-        penalty = DEADLINE_PENALTY if result.deadline_missed else 0.0
-        return -self.calculate_cost() - penalty
+        return self.reward_calculator.reward(self._last_result, self._last_task)
 
     def is_terminated(self) -> bool:
         return self._steps >= self.num_tasks
@@ -117,6 +114,7 @@ class EdgeCloudEnvironment(gym.Env):
         self._build_nodes()
         self._steps = 0
         self._last_result = None
+        self._last_task = None
         self.current_task = self.task_generator.generate_task()
         self.state = self.get_observation()
         return self.state, {"task_id": self.current_task.task_id,
@@ -135,6 +133,7 @@ class EdgeCloudEnvironment(gym.Env):
         task.status = (TaskStatus.DEADLINE_MISSED if result.deadline_missed
                        else TaskStatus.COMPLETED)
         self._last_result = result
+        self._last_task = task
         self._steps += 1
 
         reward = self.calculate_reward()
