@@ -6,7 +6,8 @@ from env.common import NodeType
 from env.nodes import ExecutionNode, build_nodes
 from env.task import Task
 
-CONFIG = Path(__file__).parent.parent / "configs" / "nodes.yaml"
+# Valeurs FIGÉES : ces tests vérifient les formules, pas la calibration.
+CONFIG = Path(__file__).parent / "fixtures" / "nodes_test.yaml"
 
 
 def make_task(data_size=1.0, cpu_cycles=1.0, deadline=5.0):
