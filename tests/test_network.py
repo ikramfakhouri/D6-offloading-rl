@@ -5,7 +5,7 @@ import pytest
 from env.network import NetworkLink
 from env.nodes import EdgeServer, build_nodes
 
-CONFIG = Path(__file__).parent.parent / "configs" / "nodes.yaml"
+CONFIG = Path(__file__).parent / "fixtures" / "nodes_test.yaml"
 
 
 def test_transfer_time_without_loss():

@@ -1,4 +1,10 @@
-"""Environnement Gymnasium d'offloading Edge–Cloud (package Simulation Environment)."""
+"""Environnement Gymnasium d'offloading Edge–Cloud (package Simulation Environment).
+
+Conforme au contrat d'interface D6 v0.1 (docs/interfaces.md) :
+- cibles : local, edge, cloud  -> 3 actions (0, 1, 2)
+- info contient : delay (s), energy (J), deadline_missed, reward, seed, scenario...
+  La conversion vers les unités MQTT (ms, Mo, Mcycles) se fera dans l'adaptateur MQTT.
+"""
 from pathlib import Path
 
 import gymnasium as gym
@@ -11,12 +17,12 @@ from env.task_generator import TaskGenerator
 
 CONFIGS = Path(__file__).resolve().parent.parent / "configs"
 
-# Ordre des valeurs de l'observation (à garder identique à docs/interfaces.md)
+# Ordre des valeurs de l'observation
 OBSERVATION_FIELDS = (
     "data_size", "cpu_cycles", "deadline", "priority",
     "load_local", "load_edge_1", "load_edge_2", "load_cloud",
 )
-# Actions de l'agent
+# Actions de l'agent (mêmes noms que le champ `cible` du contrat)
 ACTIONS = {0: "local", 1: "edge", 2: "cloud"}
 
 # Récompense PROVISOIRE (remplacée par RewardCalculator à la Tâche 7)
@@ -28,10 +34,12 @@ class EdgeCloudEnvironment(gym.Env):
     metadata = {"render_modes": []}
 
     def __init__(self, num_tasks: int = 200, random_seed: int = 0,
-                 nodes_path=None, tasks_path=None):
+                 nodes_path=None, tasks_path=None,
+                 scenario: str = "default"):
         super().__init__()
         self.num_tasks = num_tasks
         self.random_seed = random_seed
+        self.scenario = scenario
         self.nodes_path = str(nodes_path or CONFIGS / "nodes.yaml")
         self.tasks_path = str(tasks_path or CONFIGS / "tasks.yaml")
 
@@ -111,7 +119,8 @@ class EdgeCloudEnvironment(gym.Env):
         self._last_result = None
         self.current_task = self.task_generator.generate_task()
         self.state = self.get_observation()
-        return self.state, {"task_id": self.current_task.task_id}
+        return self.state, {"task_id": self.current_task.task_id,
+                            "seed": self.random_seed, "scenario": self.scenario}
 
     def step(self, action):
         if self.current_task is None:
@@ -149,5 +158,7 @@ class EdgeCloudEnvironment(gym.Env):
             "energy": result.energy,
             "deadline_missed": result.deadline_missed,
             "reward": reward,
+            "seed": self.random_seed,
+            "scenario": self.scenario,
         }
         return self.state, reward, terminated, False, info

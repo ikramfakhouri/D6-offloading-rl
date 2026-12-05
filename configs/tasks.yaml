@@ -1,17 +1,8 @@
-task_distribution: uniform
+# Paramètres calibrés (Tâche 6). Unités : Mbit, Gcycles, secondes.
+task_distribution: uniform   # uniform ou lognormal
 random_seed: 0
-arrival_rate: 2.0
-
-data_size:
-  min: 0.5
-  max: 20.0
-
-cpu_cycles:
-  min: 0.1
-  max: 10.0
-
-deadline:
-  min: 0.5
-  max: 5.0
-
+arrival_rate: 5.0            # tâches/s (valeur par défaut = charge moyenne)
+data_size:  {min: 0.5, max: 20.0}   # Mbit
+cpu_cycles: {min: 0.1, max: 4.0}    # Gcycles
+deadline:   {min: 0.3, max: 2.0}    # s
 priorities: [1, 2, 3]

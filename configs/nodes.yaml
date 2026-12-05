@@ -1,30 +1,32 @@
-load_window: 5.0        # une tâche occupant 1 s de nœud ajoute 1/5 de charge
+# Paramètres calibrés (Tâche 6) : aucune destination ne gagne partout.
+# Unités : Gcycles/s, Mbit/s, secondes, watts, joules.
+load_window: 1.0        # une tâche de c Gcycles ajoute c / (capacité * load_window) de charge
 load_decay_rate: 0.5    # la charge décroît de façon exponentielle (par seconde)
 max_load: 0.95          # charge maximale (le nœud n'est jamais bloqué à 100 %)
 
-local:
+local:                  # dispositif : lent, pas de réseau
   node_id: 0
-  cpu_capacity: 1.0           # Gcycles/s
-  energy_per_gcycle: 2.0      # joules par Gcycle de calcul
+  cpu_capacity: 2.0
+  energy_per_gcycle: 1.0     # J par Gcycle de calcul
 
-edge:
+edge:                   # 2 nœuds edge, comme dans le cluster k3d
   - node_id: 1
-    cpu_capacity: 4.0
-    network_latency: 0.010
-    bandwidth: 50.0
-    packet_loss: 0.0
-    tx_power: 0.5
+    cpu_capacity: 8.0
+    network_latency: 0.005   # s  -> delay de tc netem
+    bandwidth: 100.0         # Mbit/s -> rate de tc netem
+    packet_loss: 0.0         # fraction -> loss de tc netem
+    tx_power: 1.0            # W (énergie de transmission)
   - node_id: 2
-    cpu_capacity: 4.0
-    network_latency: 0.010
-    bandwidth: 50.0
+    cpu_capacity: 8.0
+    network_latency: 0.005
+    bandwidth: 100.0
     packet_loss: 0.0
-    tx_power: 0.5
+    tx_power: 1.0
 
-cloud:
+cloud:                  # très puissant, mais lointain et débit plus faible
   node_id: 3
-  cpu_capacity: 16.0
-  network_latency: 0.080
+  cpu_capacity: 30.0
+  network_latency: 0.060
   bandwidth: 20.0
   packet_loss: 0.0
-  tx_power: 0.5
+  tx_power: 2.0
