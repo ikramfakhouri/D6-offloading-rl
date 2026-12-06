@@ -71,8 +71,8 @@ def test_info_keys():
     env = make_env()
     env.reset(seed=0)
     _, _, _, _, info = env.step(0)
-    expected = {"task_id", "destination", "node_id", "delay",
-                "energy", "deadline_missed", "reward"}
+    expected = {"task_id", "destination", "node_id", "delay", "energy",
+            "deadline_missed", "reward", "seed", "scenario"}
     assert expected <= set(info)
 
 
@@ -111,3 +111,10 @@ def test_reset_clears_loads():
 def test_step_before_reset_raises():
     with pytest.raises(RuntimeError):
         make_env().step(0)
+
+def test_info_contains_seed_and_scenario():
+    env = EdgeCloudEnvironment(num_tasks=5, scenario="charge_elevee")
+    env.reset(seed=42)
+    info = env.step(0)[4]
+    assert info["seed"] == 42
+    assert info["scenario"] == "charge_elevee"

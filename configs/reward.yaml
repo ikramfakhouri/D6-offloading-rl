@@ -1,0 +1,7 @@
+version: v3
+latency_weight: 1.0     # poids du terme « délai / échéance »
+energy_weight: 1.0      # poids du terme « énergie »
+deadline_penalty: 2.0   # pénalité si l'échéance est dépassée
+latency_cap: 3.0        # plafond du terme de latence (évite des récompenses énormes)
+energy_ref: 2.0         # énergie de référence (J) pour normaliser
+priority_scaling: true  # la pénalité est multipliée par la priorité (1 à 3)
