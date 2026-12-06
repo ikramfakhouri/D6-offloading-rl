@@ -1,0 +1,470 @@
+{
+  "uid": "d6-offloading",
+  "title": "D6 - Offloading edge-cloud par RL",
+  "tags": [
+    "d6",
+    "rl",
+    "offloading"
+  ],
+  "timezone": "browser",
+  "editable": true,
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "scenario",
+        "label": "Scénario",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "influxdb-d6"
+        },
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"d6\", tag: \"scenario\")",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [],
+        "sort": 1,
+        "hide": 0
+      },
+      {
+        "name": "agent",
+        "label": "Agent",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "influxdb-d6"
+        },
+        "query": "import \"influxdata/influxdb/schema\"\nschema.tagValues(bucket: \"d6\", tag: \"agent\")",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [],
+        "sort": 1,
+        "hide": 0
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Nombre de tâches traitées",
+      "type": "stat",
+      "description": "",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-d6"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb-d6"
+          },
+          "query": "from(bucket: \"d6\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"resultats\")\n  |> filter(fn: (r) => contains(value: r.scenario, set: ${scenario:json}))\n  |> filter(fn: (r) => contains(value: r.agent, set: ${agent:json}))\n  |> filter(fn: (r) => r._field == \"latence\")\n  |> group()\n  |> count()"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Taux d'échéances respectées par agent",
+      "type": "bargauge",
+      "description": "Part des tâches terminées avant leur échéance. Plus c'est haut, mieux c'est.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-d6"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 18,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "displayName": "${__field.labels.agent}",
+          "color": {
+            "mode": "continuous-RdYlGr"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb-d6"
+          },
+          "query": "from(bucket: \"d6\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"resultats\")\n  |> filter(fn: (r) => contains(value: r.scenario, set: ${scenario:json}))\n  |> filter(fn: (r) => contains(value: r.agent, set: ${agent:json}))\n  |> filter(fn: (r) => r._field == \"deadline_respectee\")\n  |> toFloat()\n  |> group(columns: [\"agent\"])\n  |> mean()\n  |> map(fn: (r) => ({r with _value: r._value * 100.0}))\n  |> keep(columns: [\"agent\", \"_value\"])"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Latence moyenne par agent (ms)",
+      "type": "bargauge",
+      "description": "Plus c'est bas, mieux c'est.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-d6"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 8,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "displayName": "${__field.labels.agent}",
+          "color": {
+            "mode": "continuous-GrYlRd"
+          },
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb-d6"
+          },
+          "query": "from(bucket: \"d6\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"resultats\")\n  |> filter(fn: (r) => contains(value: r.scenario, set: ${scenario:json}))\n  |> filter(fn: (r) => contains(value: r.agent, set: ${agent:json}))\n  |> filter(fn: (r) => r._field == \"latence\")\n  |> group(columns: [\"agent\"])\n  |> mean()\n  |> keep(columns: [\"agent\", \"_value\"])"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Énergie moyenne par agent (J)",
+      "type": "bargauge",
+      "description": "Plus c'est bas, mieux c'est.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-d6"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 4,
+        "w": 8,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "joule",
+          "displayName": "${__field.labels.agent}",
+          "color": {
+            "mode": "continuous-GrYlRd"
+          },
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb-d6"
+          },
+          "query": "from(bucket: \"d6\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"resultats\")\n  |> filter(fn: (r) => contains(value: r.scenario, set: ${scenario:json}))\n  |> filter(fn: (r) => contains(value: r.agent, set: ${agent:json}))\n  |> filter(fn: (r) => r._field == \"energie\")\n  |> group(columns: [\"agent\"])\n  |> mean()\n  |> keep(columns: [\"agent\", \"_value\"])"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Reward moyen par agent",
+      "type": "bargauge",
+      "description": "Plus c'est haut (proche de 0), mieux c'est.",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-d6"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 4,
+        "w": 8,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "displayName": "${__field.labels.agent}",
+          "color": {
+            "mode": "continuous-RdYlGr"
+          },
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb-d6"
+          },
+          "query": "from(bucket: \"d6\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"resultats\")\n  |> filter(fn: (r) => contains(value: r.scenario, set: ${scenario:json}))\n  |> filter(fn: (r) => contains(value: r.agent, set: ${agent:json}))\n  |> filter(fn: (r) => r._field == \"reward\")\n  |> group(columns: [\"agent\"])\n  |> mean()\n  |> keep(columns: [\"agent\", \"_value\"])"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Répartition des décisions (local / edge / cloud)",
+      "type": "piechart",
+      "description": "",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-d6"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 8,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "displayName": "${__field.labels.cible}",
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "pieType": "donut",
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "values": [
+            "value",
+            "percent"
+          ]
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb-d6"
+          },
+          "query": "from(bucket: \"d6\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"resultats\")\n  |> filter(fn: (r) => contains(value: r.scenario, set: ${scenario:json}))\n  |> filter(fn: (r) => contains(value: r.agent, set: ${agent:json}))\n  |> filter(fn: (r) => r._field == \"latence\")\n  |> group(columns: [\"cible\"])\n  |> count()\n  |> keep(columns: [\"cible\", \"_value\"])"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Latence moyenne dans le temps",
+      "type": "timeseries",
+      "description": "",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-d6"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 12,
+        "w": 16,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "displayName": "${__field.labels.agent}",
+          "custom": {
+            "lineWidth": 2,
+            "showPoints": "auto",
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb-d6"
+          },
+          "query": "from(bucket: \"d6\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"resultats\")\n  |> filter(fn: (r) => contains(value: r.scenario, set: ${scenario:json}))\n  |> filter(fn: (r) => contains(value: r.agent, set: ${agent:json}))\n  |> filter(fn: (r) => r._field == \"latence\")\n  |> group(columns: [\"agent\"])\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> keep(columns: [\"_time\", \"agent\", \"_value\"])"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Tableau comparatif des agents",
+      "type": "table",
+      "description": "",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb-d6"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 2,
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Reward moy.",
+            "desc": true
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb-d6"
+          },
+          "query": "from(bucket: \"d6\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"resultats\")\n  |> filter(fn: (r) => contains(value: r.scenario, set: ${scenario:json}))\n  |> filter(fn: (r) => contains(value: r.agent, set: ${agent:json}))\n  |> filter(fn: (r) => r._field != \"deadline_respectee\")\n  |> group(columns: [\"agent\", \"_field\"])\n  |> mean()\n  |> group()\n  |> pivot(rowKey: [\"agent\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> rename(columns: {latence: \"Latence moy. (ms)\", energie: \"Énergie moy. (J)\", reward: \"Reward moy.\"})"
+        }
+      ]
+    }
+  ],
+  "annotations": {
+    "list": []
+  }
+}
