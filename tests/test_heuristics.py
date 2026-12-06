@@ -9,6 +9,7 @@ from agents.heuristics import (
     HeuristicAgent,
     RandomAgent,
 )
+from env.environment import EdgeCloudEnvironment
 
 
 def test_heuristic_agent_is_abstract() -> None:
@@ -43,8 +44,22 @@ def test_random_agents_with_same_seed_match() -> None:
     ]
 
 
-def test_greedy_agent_is_not_implemented() -> None:
-    with pytest.raises(NotImplementedError):
+def test_greedy_agent_requires_bound_env() -> None:
+    with pytest.raises(RuntimeError):
         GreedyAgent().select_action(None)
+
+
+def test_greedy_agent_select_action_with_env() -> None:
+    env = EdgeCloudEnvironment(num_tasks=10)
+    obs, _ = env.reset(seed=0)
+    agent = GreedyAgent()
+    agent.bind_env(env)
+
+    action = agent.select_action(obs)
+    assert agent.strategy_name == "glouton"
+    assert type(action) is int
+    assert action in {0, 1, 2}
+
+
 def test_all_local_strategy_name() -> None:
     assert AllLocalAgent().strategy_name == "tout_local"

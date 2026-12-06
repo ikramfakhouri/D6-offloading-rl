@@ -9,7 +9,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from agents.heuristics import AllCloudAgent, AllLocalAgent, RandomAgent
+from agents.heuristics import AllCloudAgent, AllLocalAgent, GreedyAgent, RandomAgent
 from env.environment import EdgeCloudEnvironment
 
 # Clés attendues dans le dictionnaire `info` retourné par EdgeCloudEnvironment.step
@@ -56,11 +56,24 @@ DEFAULT_NUM_TASKS = 200
 DEFAULT_SEEDS = (0, 1, 2, 3, 4)
 DEFAULT_RANDOM_SEED = 123
 DEFAULT_SCENARIO = "defaut"
+ALL_SCENARIOS = "tous"
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
+
+# Taux d'arrivée (tâches/s) reproduisant scripts/calibrate.py (P1 les formalisera plus tard)
+SCENARIOS: dict[str, float] = {
+    "charge_faible": 2.0,
+    "charge_moyenne": 5.0,
+    "charge_elevee": 10.0,
+}
 
 
 class AgentProtocol(Protocol):
-    """Interface minimale commune à tous les agents évalués."""
+    """Interface minimale commune à tous les agents évalués.
+
+    Un agent nécessitant un accès en lecture à l'environnement (ex. GreedyAgent)
+    peut aussi définir une méthode optionnelle ``bind_env(env)``, appelée
+    automatiquement après la création de chaque environnement.
+    """
 
     def select_action(self, obs: object) -> int:
         """Choisit une action entière (0=local, 1=edge, 2=cloud)."""
@@ -116,6 +129,37 @@ def run_episode(
     }
 
 
+def resolve_arrival_rate(scenario_name: str) -> float | None:
+    """Retourne le taux d'arrivée associé à `scenario_name`, ou None pour `defaut`."""
+    if scenario_name in SCENARIOS:
+        return SCENARIOS[scenario_name]
+    if scenario_name == DEFAULT_SCENARIO:
+        return None
+    valid = [DEFAULT_SCENARIO, *SCENARIOS.keys()]
+    raise ValueError(f"Scénario inconnu : {scenario_name!r}. Choix possibles : {valid}.")
+
+
+def create_env(
+    scenario_name: str = DEFAULT_SCENARIO,
+    num_tasks: int = DEFAULT_NUM_TASKS,
+    random_seed: int = 0,
+    nodes_path: str | Path | None = None,
+    tasks_path: str | Path | None = None,
+) -> EdgeCloudEnvironment:
+    """Crée un EdgeCloudEnvironment et applique l'arrival_rate du scénario si défini."""
+    arrival_rate = resolve_arrival_rate(scenario_name)
+    env = EdgeCloudEnvironment(
+        num_tasks=num_tasks,
+        random_seed=random_seed,
+        nodes_path=nodes_path,
+        tasks_path=tasks_path,
+        scenario=scenario_name,
+    )
+    if arrival_rate is not None:
+        env.task_generator.params["arrival_rate"] = arrival_rate
+    return env
+
+
 def evaluate_agent(
     agent: AgentProtocol,
     agent_name: str,
@@ -125,15 +169,24 @@ def evaluate_agent(
     num_tasks: int = DEFAULT_NUM_TASKS,
     nodes_path: str | Path | None = None,
 ) -> list[dict[str, Any]]:
-    """Évalue un agent sur plusieurs seeds dans des environnements indépendants."""
+    """Évalue un agent sur plusieurs seeds dans des environnements indépendants.
+
+    Si l'agent expose ``bind_env(env)``, celle-ci est appelée avant chaque épisode.
+    """
+    resolve_arrival_rate(scenario_name)
     rows: list[dict[str, Any]] = []
+    bind_env = getattr(agent, "bind_env", None)
+
     for seed in seeds:
-        env = EdgeCloudEnvironment(
+        env = create_env(
+            scenario_name=scenario_name,
             num_tasks=num_tasks,
             random_seed=seed,
             nodes_path=nodes_path,
             tasks_path=tasks_path,
         )
+        if callable(bind_env):
+            bind_env(env)
         episode_metrics = run_episode(agent, env, seed=seed)
         rows.append(
             {
@@ -229,11 +282,11 @@ def format_summary_table(summary_rows: list[dict[str, Any]]) -> str:
     """Formate le tableau résumé en texte lisible (moyenne ± écart-type)."""
     lines = [
         (
-            f"{'Agent':<12} | {'Scénario':<10} | {'Delay (s)':<17} | "
+            f"{'Agent':<12} | {'Scénario':<14} | {'Delay (s)':<17} | "
             f"{'Energy moy (J)':<17} | {'Miss rate':<15} | "
             f"{'Reward cum.':<19} | {'L/E/C (%)'}"
         ),
-        "-" * 116,
+        "-" * 120,
     ]
     for row in summary_rows:
         delay_str = f"{row[f'{COL_MEAN_DELAY}_mean']:.3f} ± {row[f'{COL_MEAN_DELAY}_std']:.3f}"
@@ -249,10 +302,38 @@ def format_summary_table(summary_rows: list[dict[str, Any]]) -> str:
             f"{row[f'{COL_PCT_CLOUD}_mean']:.1f}"
         )
         lines.append(
-            f"{row[COL_AGENT]:<12} | {row[COL_SCENARIO]:<10} | {delay_str:<17} | "
+            f"{row[COL_AGENT]:<12} | {row[COL_SCENARIO]:<14} | {delay_str:<17} | "
             f"{energy_str:<17} | {miss_str:<15} | {reward_str:<19} | {lec_str}"
         )
     return "\n".join(lines)
+
+
+def resolve_scenarios(
+    scenarios: list[str] | None,
+    single_scenario: str = DEFAULT_SCENARIO,
+) -> list[str]:
+    """Résout la liste des scénarios CLI en gérant le mot-clé ``tous``."""
+    if not scenarios:
+        resolve_arrival_rate(single_scenario)
+        return [single_scenario]
+    if scenarios == [ALL_SCENARIOS]:
+        return list(SCENARIOS.keys())
+    if ALL_SCENARIOS in scenarios:
+        raise ValueError("Utilisez '--scenarios tous' seul pour lancer tous les scénarios.")
+    for name in scenarios:
+        resolve_arrival_rate(name)
+    return list(scenarios)
+
+
+def build_default_agents() -> dict[str, AgentProtocol]:
+    """Construit les 4 agents heuristiques de référence avec seed fixe."""
+    agents_list = (
+        AllLocalAgent(),
+        AllCloudAgent(),
+        RandomAgent(seed=DEFAULT_RANDOM_SEED),
+        GreedyAgent(),
+    )
+    return {agent.strategy_name: agent for agent in agents_list}
 
 
 def parse_args() -> argparse.Namespace:
@@ -268,7 +349,13 @@ def parse_args() -> argparse.Namespace:
         "--scenario",
         type=str,
         default=DEFAULT_SCENARIO,
-        help="Nom du scénario évalué.",
+        help="Nom d'un scénario unique (ignoré si --scenarios est fourni).",
+    )
+    parser.add_argument(
+        "--scenarios",
+        nargs="+",
+        default=None,
+        help="Un ou plusieurs scénarios (ou 'tous' pour charge_faible, charge_moyenne, charge_elevee).",
     )
     parser.add_argument(
         "--num-tasks",
@@ -286,33 +373,31 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
-    """Compare AllLocalAgent, AllCloudAgent et RandomAgent puis exporte les CSV."""
+    """Compare les 4 heuristiques sur un ou plusieurs scénarios et exporte les CSV."""
     args = parse_args()
-    local_agent = AllLocalAgent()
-    cloud_agent = AllCloudAgent()
-    random_agent = RandomAgent(seed=DEFAULT_RANDOM_SEED)
+    scenario_names = resolve_scenarios(args.scenarios, args.scenario)
 
-    agents = {
-        local_agent.strategy_name: local_agent,
-        cloud_agent.strategy_name: cloud_agent,
-        random_agent.strategy_name: random_agent,
-    }
-    detailed_rows, summary_rows = compare_agents(
-        agents=agents,
-        scenario_name=args.scenario,
-        seeds=DEFAULT_SEEDS,
-        tasks_path=args.tasks_path,
-        num_tasks=args.num_tasks,
-    )
-    detail_path, summary_path = export_results(
-        detailed_rows=detailed_rows,
-        summary_rows=summary_rows,
-        scenario_name=args.scenario,
-        output_dir=args.output_dir,
-    )
-    print(format_summary_table(summary_rows))
-    print(f"\nExport détail : {detail_path}")
-    print(f"Export résumé : {summary_path}")
+    for idx, scenario_name in enumerate(scenario_names):
+        if idx > 0:
+            print()
+        agents = build_default_agents()
+        detailed_rows, summary_rows = compare_agents(
+            agents=agents,
+            scenario_name=scenario_name,
+            seeds=DEFAULT_SEEDS,
+            tasks_path=args.tasks_path,
+            num_tasks=args.num_tasks,
+        )
+        detail_path, summary_path = export_results(
+            detailed_rows=detailed_rows,
+            summary_rows=summary_rows,
+            scenario_name=scenario_name,
+            output_dir=args.output_dir,
+        )
+        print(f"=== Scénario : {scenario_name} ===")
+        print(format_summary_table(summary_rows))
+        print(f"Export détail : {detail_path}")
+        print(f"Export résumé : {summary_path}")
 
 
 if __name__ == "__main__":

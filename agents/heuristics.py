@@ -1,6 +1,7 @@
 """Heuristiques de base pour le déchargement des tâches."""
 
 from abc import ABC, abstractmethod
+from typing import Any
 
 import numpy as np
 
@@ -59,13 +60,36 @@ class RandomAgent(HeuristicAgent):
 
 
 class GreedyAgent(HeuristicAgent):
-    """Agent glouton en attente de la définition de l'état."""
+    """Agent glouton minimisant le délai d'exécution immédiat."""
 
     def __init__(self) -> None:
         super().__init__("glouton")
+        self._env: Any = None
+
+    def bind_env(self, env: object) -> None:
+        """Associe un environnement pour lire la tâche courante et les nœuds."""
+        self._env = env
+
+    def evaluate_destination(self, task: object) -> list[float]:
+        """Retourne les délais estimés [local, edge min-charge, cloud] pour `task`."""
+        if self._env is None:
+            raise RuntimeError(
+                "Aucun environnement lié à GreedyAgent : appelez bind_env(env) d'abord."
+            )
+        best_edge = min(self._env.edges, key=lambda node: node.current_load)
+        candidates = (self._env.local, best_edge, self._env.cloud)
+        return [float(node.estimate_execution_time(task)) for node in candidates]
 
     def select_action(self, obs: object) -> int:
-        raise NotImplementedError(
-            "La sélection gloutonne sera définie lorsque le State sera "
-            "défini avec P1."
-        )
+        """Choisit la destination de délai estimé minimal (0=local, 1=edge, 2=cloud)."""
+        if self._env is None:
+            raise RuntimeError(
+                "Aucun environnement lié à GreedyAgent : appelez bind_env(env) d'abord."
+            )
+        task = self._env.current_task
+        if task is None:
+            raise RuntimeError(
+                "Aucune tâche courante dans l'environnement : appelez env.reset() d'abord."
+            )
+        delays = self.evaluate_destination(task)
+        return int(np.argmin(delays))

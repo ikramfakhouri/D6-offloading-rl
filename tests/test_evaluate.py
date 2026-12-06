@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from agents.heuristics import AllCloudAgent, AllLocalAgent, RandomAgent
+from agents.heuristics import AllCloudAgent, AllLocalAgent, GreedyAgent, RandomAgent
 from env.environment import EdgeCloudEnvironment
 from evaluate import (
     COL_AGENT,
@@ -22,7 +22,10 @@ from evaluate import (
     COL_SEED,
     COL_TOTAL_ENERGY,
     COL_TOTAL_REWARD,
+    SCENARIOS,
     compare_agents,
+    create_env,
+    evaluate_agent,
     export_results,
     run_episode,
 )
@@ -94,21 +97,21 @@ def test_export_results_creates_csv_files(tmp_path: Path) -> None:
     }
     detailed, summary = compare_agents(
         agents=agents,
-        scenario_name="test_scenario",
+        scenario_name="charge_faible",
         seeds=[0, 1],
         num_tasks=15,
     )
     detail_path, summary_path = export_results(
         detailed_rows=detailed,
         summary_rows=summary,
-        scenario_name="test_scenario",
+        scenario_name="charge_faible",
         output_dir=tmp_path,
     )
 
     assert detail_path.exists()
     assert summary_path.exists()
-    assert "test_scenario" in detail_path.name
-    assert "test_scenario" in summary_path.name
+    assert "charge_faible" in detail_path.name
+    assert "charge_faible" in summary_path.name
 
     with detail_path.open("r", encoding="utf-8", newline="") as f:
         detail_rows = list(csv.DictReader(f))
@@ -118,4 +121,54 @@ def test_export_results_creates_csv_files(tmp_path: Path) -> None:
     assert len(detail_rows) == 6
     assert len(summary_rows) == 3
     assert {row[COL_AGENT] for row in summary_rows} == {"tout_local", "tout_cloud", "aleatoire"}
-    assert {row[COL_SCENARIO] for row in summary_rows} == {"test_scenario"}
+    assert {row[COL_SCENARIO] for row in summary_rows} == {"charge_faible"}
+
+
+@pytest.mark.parametrize(("scenario_name", "expected_rate"), list(SCENARIOS.items()))
+def test_named_scenario_applies_arrival_rate(scenario_name: str, expected_rate: float) -> None:
+    env = create_env(scenario_name=scenario_name, num_tasks=10, random_seed=0)
+    assert env.task_generator.params["arrival_rate"] == expected_rate
+    env.reset(seed=0)
+    assert env.task_generator.params["arrival_rate"] == expected_rate
+
+
+def test_unknown_scenario_raises_value_error() -> None:
+    with pytest.raises(ValueError, match="Scénario inconnu"):
+        create_env(scenario_name="inexistant")
+    with pytest.raises(ValueError, match="Scénario inconnu"):
+        evaluate_agent(AllLocalAgent(), "tout_local", "inexistant", seeds=[0], num_tasks=10)
+    with pytest.raises(ValueError, match="Scénario inconnu"):
+        compare_agents({"tout_local": AllLocalAgent()}, "inexistant", seeds=[0], num_tasks=10)
+
+
+def test_default_scenario_works_without_modifying_yaml() -> None:
+    default_env = EdgeCloudEnvironment(num_tasks=10)
+    env = create_env(scenario_name="defaut", num_tasks=10)
+    assert env.task_generator.params["arrival_rate"] == default_env.task_generator.params["arrival_rate"]
+
+    rows = evaluate_agent(AllLocalAgent(), "tout_local", "defaut", seeds=[0], num_tasks=10)
+    assert len(rows) == 1
+    assert rows[0][COL_SCENARIO] == "defaut"
+
+
+@pytest.mark.parametrize(
+    ("agent_factory", "agent_name"),
+    [(AllCloudAgent, "tout_cloud"), (GreedyAgent, "glouton")],
+)
+def test_high_load_has_more_deadline_misses_than_low_load(agent_factory, agent_name: str) -> None:
+    _, low_summary = compare_agents(
+        agents={agent_name: agent_factory()},
+        scenario_name="charge_faible",
+        seeds=[0, 1, 2, 3, 4],
+        num_tasks=200,
+    )
+    _, high_summary = compare_agents(
+        agents={agent_name: agent_factory()},
+        scenario_name="charge_elevee",
+        seeds=[0, 1, 2, 3, 4],
+        num_tasks=200,
+    )
+    assert (
+        high_summary[0][f"{COL_DEADLINE_MISS_RATE}_mean"]
+        > low_summary[0][f"{COL_DEADLINE_MISS_RATE}_mean"]
+    )
