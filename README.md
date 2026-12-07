@@ -52,6 +52,7 @@ docker compose ps
 
 ```powershell
 docker compose cp nodered/flows.json nodered:/data/flows.json
+docker compose cp nodered/flows_cred.json nodered:/data/flows_cred.json
 docker compose restart nodered
 cd ..
 ```
@@ -85,7 +86,7 @@ Voir [cluster/README.md](cluster/README.md).
 
 ### Limites actuelles
 
-- Mosquitto accepte les connexions anonymes (développement local uniquement).
+- Mosquitto exige un identifiant (`MQTT_USER` / `MQTT_PASSWORD` dans `.env`), mais sans TLS ni ACL.
 
 ## Documentation
 

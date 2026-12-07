@@ -159,9 +159,9 @@ Les noms de champs de Node-RED et d'InfluxDB (`latence`, `energie`, `reward`, `d
 ## 8. Test rapide avec Mosquitto
 
 ```bash
-docker compose exec mosquitto mosquitto_sub -t "d6/#" -v
+docker compose exec mosquitto sh -c 'mosquitto_sub -u "$MQTT_USER" -P "$MQTT_PASSWORD" -t "d6/#" -v'
 ```
 
 ```bash
-docker compose exec mosquitto mosquitto_pub -t "d6/results" -q 1 -m '{"id":"t-000001","timestamp":"2026-12-07T10:15:31Z","cible":"edge","agent":"PPO","scenario":"charge_moyenne","latence":312.4,"energie":0.07,"deadline_respectee":true,"reward":-0.37,"seed":100}'
+docker compose exec mosquitto sh -c 'mosquitto_pub -u "$MQTT_USER" -P "$MQTT_PASSWORD" -t "d6/results" -q 1 -m "$0"' '{"id":"t-000001","timestamp":"2026-12-07T10:15:31Z","cible":"edge","agent":"PPO","scenario":"charge_moyenne","latence":312.4,"energie":0.07,"deadline_respectee":true,"reward":-0.37,"seed":100}'
 ```

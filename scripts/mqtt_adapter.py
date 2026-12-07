@@ -14,8 +14,11 @@ Usage (depuis la racine du dépôt) :
 """
 import argparse
 import json
+import os
+import threading
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 import numpy as np
 
@@ -88,6 +91,21 @@ def build_result_message(task, info, last_result, agent, ts):
     }
 
 
+ENV_FILE = Path(__file__).resolve().parent.parent / "infra" / ".env"
+
+
+def mqtt_credentials(env_file=ENV_FILE):
+    """Identifiants MQTT : variables d'environnement, sinon infra/.env."""
+    values = {}
+    if env_file.exists():
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            key, sep, value = line.partition("=")
+            if sep and not key.lstrip().startswith("#"):
+                values[key.strip()] = value.strip().strip("\"'")
+    values.update(os.environ)
+    return values.get("MQTT_USER"), values.get("MQTT_PASSWORD")
+
+
 class Publisher:
     def __init__(self, host, port, dry_run):
         self.dry_run = dry_run
@@ -100,8 +118,23 @@ class Publisher:
             self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
         except AttributeError:  # paho-mqtt 1.x
             self.client = mqtt.Client()
+        user, password = mqtt_credentials()
+        if user:
+            self.client.username_pw_set(user, password)
+        answered, result = threading.Event(), []
+
+        def on_connect(client, userdata, flags, reason, *args):
+            result.append(reason)
+            answered.set()
+
+        self.client.on_connect = on_connect
         self.client.connect(host, port, keepalive=60)
         self.client.loop_start()
+        # Sans ce contrôle, un mauvais mot de passe passerait inaperçu.
+        if not answered.wait(10) or result[0] != 0:
+            self.client.loop_stop()
+            raise SystemExit(f"Connexion MQTT refusée ({result[0] if result else 'pas de réponse'}) : "
+                             "vérifiez MQTT_USER et MQTT_PASSWORD dans infra/.env")
 
     def publish(self, topic, payload):
         if self.dry_run:
