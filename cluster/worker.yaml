@@ -1,0 +1,116 @@
+# Services de test du cluster D6 : un "worker" par nœud, qui simule l'exécution d'une tâche.
+#   edge  : 8 Gcycles/s   (agent-0 et agent-1, étiquette role=edge)
+#   cloud : 30 Gcycles/s  (server-0, étiquette role=cloud)
+# Valeurs de configs/nodes.yaml. Le calcul est émulé par une pause de cycles / capacité ;
+# la partie réseau (latence, débit) est, elle, réellement mesurée.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: d6-worker-code
+data:
+  server.py: |
+    import json, os, time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import urlparse, parse_qs
+
+    CAPACITY = float(os.environ.get("CAPACITY_GCYCLES_S", "8"))
+    ROLE = os.environ.get("NODE_ROLE", "edge")
+    NODE = os.environ.get("NODE_NAME", "?")
+
+    class Handler(BaseHTTPRequestHandler):
+        def _reply(self, code, payload):
+            body = json.dumps(payload).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            self._reply(200, {"status": "ok", "role": ROLE, "node": NODE})
+
+        def do_POST(self):
+            start = time.time()
+            length = int(self.headers.get("Content-Length", 0))
+            received = 0
+            while received < length:
+                chunk = self.rfile.read(min(65536, length - received))
+                if not chunk:
+                    break
+                received += len(chunk)
+            query = parse_qs(urlparse(self.path).query)
+            cycles = float(query.get("cycles", ["0"])[0])
+            time.sleep(cycles / CAPACITY)
+            self._reply(200, {
+                "role": ROLE, "node": NODE, "bytes": received,
+                "cycles": cycles, "capacity": CAPACITY,
+                "compute_ms": round(1000 * cycles / CAPACITY, 3),
+                "server_ms": round(1000 * (time.time() - start), 3),
+            })
+
+        def log_message(self, *args):
+            pass
+
+    ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: d6-worker-edge
+spec:
+  selector:
+    matchLabels: {app: d6-worker, role: edge}
+  template:
+    metadata:
+      labels: {app: d6-worker, role: edge}
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeSelector:
+        role: edge
+      containers:
+        - name: worker
+          image: python:3.12-alpine
+          imagePullPolicy: IfNotPresent
+          command: ["python", "/app/server.py"]
+          env:
+            - {name: CAPACITY_GCYCLES_S, value: "8"}
+            - {name: NODE_ROLE, value: "edge"}
+            - name: NODE_NAME
+              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+          volumeMounts:
+            - {name: code, mountPath: /app}
+      volumes:
+        - name: code
+          configMap: {name: d6-worker-code}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: d6-worker-cloud
+spec:
+  selector:
+    matchLabels: {app: d6-worker, role: cloud}
+  template:
+    metadata:
+      labels: {app: d6-worker, role: cloud}
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeSelector:
+        role: cloud
+      containers:
+        - name: worker
+          image: python:3.12-alpine
+          imagePullPolicy: IfNotPresent
+          command: ["python", "/app/server.py"]
+          env:
+            - {name: CAPACITY_GCYCLES_S, value: "30"}
+            - {name: NODE_ROLE, value: "cloud"}
+            - name: NODE_NAME
+              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+          volumeMounts:
+            - {name: code, mountPath: /app}
+      volumes:
+        - name: code
+          configMap: {name: d6-worker-code}
