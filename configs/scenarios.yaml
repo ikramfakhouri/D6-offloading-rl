@@ -1,0 +1,17 @@
+# Scénarios d'expérience (Tâche 8).
+# arrival_rate = nombre de tâches qui arrivent par seconde (la « charge »).
+# Les graines d'entraînement et d'évaluation sont DIFFÉRENTES : on n'évalue jamais
+# un agent sur des situations qu'il a vues pendant son entraînement.
+train_seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+eval_seeds: [100, 101, 102, 103, 104, 105, 106, 107]
+
+scenarios:
+  charge_faible:
+    arrival_rate: 2.0
+    num_tasks: 200
+  charge_moyenne:
+    arrival_rate: 5.0
+    num_tasks: 200
+  charge_elevee:
+    arrival_rate: 10.0
+    num_tasks: 200
