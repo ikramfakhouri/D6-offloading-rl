@@ -17,13 +17,14 @@ import json
 import os
 import threading
 import time
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
 
 from env.environment import ACTIONS
-from scripts.calibrate import SCENARIOS, make_env
+from env.experiment_config import ExperimentConfig
 
 # Les politiques officielles sont celles de P2 ; ici on réutilise celles de la calibration.
 from scripts.calibrate import choose
@@ -152,8 +153,10 @@ class Publisher:
 
 
 def run(policy, scenario, num_tasks, seed, publisher, interval):
-    env = make_env(SCENARIOS[scenario], num_tasks)
-    env.scenario = scenario
+    config = ExperimentConfig.from_yaml(scenario)
+    if num_tasks is not None:
+        config = replace(config, num_tasks=num_tasks)
+    env = config.make_env(random_seed=seed)
     env.reset(seed=seed)
     rng = np.random.default_rng(seed)
     clock = Clock()
@@ -176,14 +179,17 @@ def run(policy, scenario, num_tasks, seed, publisher, interval):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--policy", choices=POLICIES, default="glouton")
-    p.add_argument("--scenario", choices=tuple(SCENARIOS), default="charge_moyenne")
-    p.add_argument("--tasks", type=int, default=200, help="nombre de tâches")
+    p.add_argument("--scenario", choices=ExperimentConfig.available(), default="charge_moyenne")
+    p.add_argument("--tasks", type=int, help="nombre de tâches (défaut : configs/scenarios.yaml)")
     p.add_argument("--seed", type=int, default=100)
     p.add_argument("--host", default="localhost")
     p.add_argument("--port", type=int, default=1883)
     p.add_argument("--interval", type=float, default=0.02, help="pause entre deux tâches (s)")
     p.add_argument("--dry-run", action="store_true", help="affiche les messages sans les publier")
     args = p.parse_args()
+
+    if args.tasks is None:
+        args.tasks = ExperimentConfig.from_yaml(args.scenario).num_tasks
 
     publisher = Publisher(args.host, args.port, args.dry_run)
     try:
