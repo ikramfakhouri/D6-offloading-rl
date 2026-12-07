@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from agents.rl_agents import DQNAgent, RLAgent
+from agents.rl_agents import DQNAgent, PPOAgent, RLAgent
 from env.environment import EdgeCloudEnvironment
 from evaluate import evaluate_agent
 
@@ -98,3 +98,32 @@ def test_dqn_evaluates_with_evaluate_agent() -> None:
     assert len(rows) == 1
     assert rows[0]["agent"] == "DQN"
     assert rows[0]["num_tasks"] == 10
+def test_ppo_select_action_is_valid_int():
+    from agents.rl_agents import PPOAgent
+    from evaluate import create_env
+    env = create_env("charge_moyenne", num_tasks=20)
+    agent = PPOAgent(env, seed=0, n_steps=64, batch_size=32)
+    agent.train(128)
+    obs, _ = env.reset(seed=0)
+    action = agent.select_action(obs)
+    assert type(action) is int and action in (0, 1, 2)
+def test_ppo_save_and_load_preserve_actions(tmp_path: Path) -> None:
+    env = EdgeCloudEnvironment(num_tasks=20, random_seed=0)
+    env.reset(seed=0)
+    agent = PPOAgent(env=env, seed=0, n_steps=64, batch_size=32)
+    agent.train(timesteps=128)
+    observations = _sample_observations(20, seed=11)
+    before = [agent.select_action(o) for o in observations]
+
+    path = tmp_path / "ppo_test.zip"
+    agent.save_model(path)
+    reloaded = PPOAgent(env=None, device="cpu")
+    reloaded.load_model(path)
+    assert [reloaded.select_action(o) for o in observations] == before
+
+
+def test_ppo_update_policy_raises_not_implemented() -> None:
+    env = EdgeCloudEnvironment(num_tasks=20, random_seed=0)
+    agent = PPOAgent(env=env, seed=0, n_steps=64, batch_size=32)
+    with pytest.raises(NotImplementedError):
+        agent.update_policy()

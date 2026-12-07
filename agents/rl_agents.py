@@ -8,7 +8,7 @@ from typing import Any, Self
 
 import gymnasium as gym
 import numpy as np
-from stable_baselines3 import DQN
+from stable_baselines3 import DQN, PPO
 
 DEFAULT_POLICY = "MlpPolicy"
 DEFAULT_DEVICE = "cpu"
@@ -22,7 +22,7 @@ DEFAULT_TARGET_UPDATE_INTERVAL = 500
 DEFAULT_EXPLORATION_FRACTION = 0.3
 DEFAULT_EXPLORATION_FINAL_EPS = 0.05
 DQN_STRATEGY_NAME = "DQN"
-
+PPO_STRATEGY_NAME = "PPO"
 
 class RLAgent(ABC):
     """Interface abstraite commune aux agents d'apprentissage par renforcement."""
@@ -160,6 +160,103 @@ class DQNAgent(RLAgent):
         """Entraîne le modèle DQN via `model.learn()`."""
         if self.model is None:
             raise RuntimeError("Impossible d'entraîner DQNAgent sans environnement initialisé.")
+        self.model.learn(
+            total_timesteps=timesteps,
+            callback=callback,
+            reset_num_timesteps=reset_num_timesteps,
+            progress_bar=progress_bar,
+        )
+        return self
+class PPOAgent(RLAgent):
+    """Agent PPO basé sur Stable-Baselines3."""
+
+    _model_cls = PPO
+
+    def __init__(
+        self,
+        env: gym.Env | None = None,
+        seed: int | None = None,
+        learning_rate: float = 3e-4,
+        n_steps: int = 1024,
+        batch_size: int = 64,
+        n_epochs: int = 10,
+        gamma: float = 0.99,
+        gae_lambda: float = 0.95,
+        clip_range: float = 0.2,
+        ent_coef: float = 0.01,
+        policy: str = DEFAULT_POLICY,
+        device: str = DEFAULT_DEVICE,
+        verbose: int = 0,
+    ) -> None:
+        super().__init__(env=env, seed=seed, device=device)
+        self.strategy_name = PPO_STRATEGY_NAME
+        if env is not None:
+            self.model = PPO(
+                policy=policy,
+                env=env,
+                learning_rate=learning_rate,
+                n_steps=n_steps,
+                batch_size=batch_size,
+                n_epochs=n_epochs,
+                gamma=gamma,
+                gae_lambda=gae_lambda,
+                clip_range=clip_range,
+                ent_coef=ent_coef,
+                seed=seed,
+                device=device,
+                verbose=verbose,
+            )
+
+    @property
+    def policy_network(self) -> Any:
+        """Réseau de politique (acteur) géré par Stable-Baselines3."""
+        if self.model is None:
+            raise RuntimeError("Aucun modèle PPO initialisé.")
+        return self.model.policy.mlp_extractor.policy_net
+
+    @property
+    def value_network(self) -> Any:
+        """Réseau de valeur (critique) géré par Stable-Baselines3."""
+        if self.model is None:
+            raise RuntimeError("Aucun modèle PPO initialisé.")
+        return self.model.policy.mlp_extractor.value_net
+
+    @property
+    def learning_rate(self) -> float:
+        """Taux d'apprentissage initial du modèle PPO."""
+        if self.model is None:
+            raise RuntimeError("Aucun modèle PPO initialisé.")
+        return float(self.model.learning_rate)
+
+    def select_action(self, obs: object) -> int:
+        """Prédit l'action déterministe pour `obs` et renvoie un `int` natif."""
+        if self.model is None:
+            raise RuntimeError(
+                "Aucun modèle PPO chargé : fournissez un env ou appelez load_model(path)."
+            )
+        action, _ = self.model.predict(obs, deterministic=True)
+        action_int = int(np.asarray(action).item())
+        self.state = obs
+        self.action = action_int
+        return action_int
+
+    def update_policy(self) -> None:
+        """Non exposée séparément : la mise à jour est gérée dans `model.learn()`."""
+        raise NotImplementedError(
+            "La mise à jour de la politique PPO est gérée "
+            "automatiquement par Stable-Baselines3 dans model.learn()."
+        )
+
+    def train(
+        self,
+        timesteps: int,
+        callback: Any = None,
+        reset_num_timesteps: bool = True,
+        progress_bar: bool = False,
+    ) -> Self:
+        """Entraîne le modèle PPO via `model.learn()`."""
+        if self.model is None:
+            raise RuntimeError("Impossible d'entraîner PPOAgent sans environnement initialisé.")
         self.model.learn(
             total_timesteps=timesteps,
             callback=callback,
