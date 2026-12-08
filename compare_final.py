@@ -27,7 +27,7 @@ ROOT_DIR = Path(__file__).resolve().parent
 MODELS_DIR = ROOT_DIR / "models"
 RESULTS_DIR = ROOT_DIR / "results"
 
-SCENARIOS = ["charge_moyenne", "charge_elevee"]
+SCENARIOS = ["charge_moyenne", "charge_elevee", "charge_tres_elevee"]
 DEFAULT_EVAL_SEEDS = list(range(100, 130))  # 30 seeds, disjointes de l'entraînement (1000)
 NUM_TASKS = 200
 REFERENCE = "glouton"
