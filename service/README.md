@@ -25,7 +25,8 @@ Entrée (`d6/tasks/new`) :
   "echeance": 900.0,
   "priorite": 2,
   "scenario": "charge_moyenne",
-  "seed": 100
+  "seed": 100,
+  "creation_time": 0.214512
 }
 ```
 
@@ -87,5 +88,5 @@ Exemple de bloc à ajouter dans `infra/docker-compose.yml` (côté P3) :
 
 ## Limites connues
 
-- **Charge estimée, non mesurée :** les messages `d6/tasks/new` ne contiennent pas les charges réelles des nœuds. Le service les estime en mémoire via le modèle mathématique de `env/nodes.py` (hausse après décision, décroissance exponentielle entre deux `timestamp`).
-- En cas d'écart entre l'horodatage d'émission MQTT et le temps simulé d'arrivée des tâches, la décroissance estimée diverge de la simulation.
+- **Charge estimée, non mesurée :** les messages `d6/tasks/new` ne contiennent pas les charges réelles des nœuds. Le service les estime en mémoire via le modèle mathématique de `env/nodes.py` (hausse après décision, décroissance exponentielle entre tâches).
+- **Temps simulé vs horloge réelle :** si le champ optionnel `creation_time` (secondes simulées) est présent, la décroissance utilise `creation_time` (indépendamment de l'horloge réelle `timestamp`). Si `creation_time` recule par rapport au message précédent (nouvel épisode ou désordre), le service réinitialise les charges (`reset_state()`). Si `creation_time` est absent, la décroissance se base sur l'écart entre `timestamp` ISO.

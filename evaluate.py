@@ -59,11 +59,12 @@ DEFAULT_SCENARIO = "defaut"
 ALL_SCENARIOS = "tous"
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 
-# Taux d'arrivée (tâches/s) reproduisant scripts/calibrate.py (P1 les formalisera plus tard)
+# Taux d'arrivée (tâches/s) reproduisant scripts/calibrate.py (+ charge_tres_elevee)
 SCENARIOS: dict[str, float] = {
     "charge_faible": 2.0,
     "charge_moyenne": 5.0,
     "charge_elevee": 10.0,
+    "charge_tres_elevee": 15.0,
 }
 
 

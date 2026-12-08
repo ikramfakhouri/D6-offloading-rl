@@ -51,8 +51,9 @@ def _sample_task_msg(
     priorite: int = 2,
     scenario: str = "charge_elevee",
     seed: int = 0,
+    creation_time: float | None = None,
 ) -> dict:
-    return {
+    msg = {
         "id": task_id,
         "timestamp": timestamp,
         "taille": taille,
@@ -62,6 +63,9 @@ def _sample_task_msg(
         "scenario": scenario,
         "seed": seed,
     }
+    if creation_time is not None:
+        msg["creation_time"] = creation_time
+    return msg
 
 
 def test_parity_with_edge_cloud_environment(tmp_path: Path) -> None:
@@ -73,12 +77,14 @@ def test_parity_with_edge_cloud_environment(tmp_path: Path) -> None:
     env_obs, _ = env.reset(seed=0)
 
     # Le modèle rechargé dans le service doit prédire exactement comme env
+    # même si l'horodatage réel (timestamp) reste fixe ou décorrélé du temps simulé.
     done = False
     step_idx = 0
     while not done:
         task = env.current_task
-        ts = _iso_from_sim_time(task.creation_time)
-        msg = build_task_message(task, scenario="charge_elevee", seed=0, ts=ts)
+        wall_ts = _iso_from_sim_time(step_idx * 0.02)
+        msg = build_task_message(task, scenario="charge_elevee", seed=0, ts=wall_ts)
+        assert "creation_time" in msg
 
         # scripts/mqtt_adapter.py arrondit taille/complexite (3 déc.) et echeance (0.1 ms)
         # d'où un écart de troncature <= ~1.25e-4 sur les 3 premières features normalisées.
@@ -199,3 +205,58 @@ def test_decisions_are_reproducible_for_same_sequence(tmp_path: Path) -> None:
     first_cibles = [first_service.decide(m)["cible"] for m in sequence]
     second_cibles = [second_service.decide(m)["cible"] for m in sequence]
     assert first_cibles == second_cibles
+
+
+def test_decisions_are_independent_of_wall_timestamps_when_creation_time_is_present(
+    tmp_path: Path,
+) -> None:
+    model_path = _train_tiny_dqn_model(tmp_path, seed=7)
+    base_tasks = [
+        {
+            "task_id": f"t-{i:06d}",
+            "taille": 1.0 + i * 2.5,
+            "complexite": 0.4 + (i % 4) * 0.9,
+            "echeance": 700.0 + i * 150.0,
+            "priorite": (i % 3) + 1,
+            "creation_time": i * 0.15,
+        }
+        for i in range(10)
+    ]
+
+    fast_clock_msgs = [
+        _sample_task_msg(**t, timestamp=_iso_from_sim_time(idx * 0.02))
+        for idx, t in enumerate(base_tasks)
+    ]
+    slow_clock_msgs = [
+        _sample_task_msg(**t, timestamp=_iso_from_sim_time(idx * 45.0))
+        for idx, t in enumerate(base_tasks)
+    ]
+
+    svc_fast = DecisionService(model_path=model_path, agent_type="DQN")
+    svc_slow = DecisionService(model_path=model_path, agent_type="DQN")
+
+    fast_decisions, slow_decisions = [], []
+    for m_fast, m_slow in zip(fast_clock_msgs, slow_clock_msgs):
+        fast_decisions.append(svc_fast.decide(m_fast)["cible"])
+        slow_decisions.append(svc_slow.decide(m_slow)["cible"])
+        assert np.allclose(svc_fast.last_observation, svc_slow.last_observation)
+
+    assert fast_decisions == slow_decisions
+
+
+def test_backward_creation_time_resets_state_and_invalid_creation_time_raises(
+    tmp_path: Path,
+) -> None:
+    model_path = _train_tiny_dqn_model(tmp_path, seed=8)
+    service = DecisionService(model_path=model_path, agent_type="DQN")
+
+    service.decide(_sample_task_msg(task_id="t-1", creation_time=5.0, complexite=2.0))
+    assert sum(n.current_load for n in service._all_nodes) > 0.0
+
+    # Un creation_time qui recule réinitialise proprement les charges avant d'évaluer la tâche
+    service.decide(_sample_task_msg(task_id="t-2", creation_time=0.5, complexite=1.0))
+    assert service.last_observation is not None
+    assert np.allclose(service.last_observation[4:], 0.0)
+
+    with pytest.raises(ValueError):
+        service.decide(_sample_task_msg(task_id="t-3", creation_time=-0.1))

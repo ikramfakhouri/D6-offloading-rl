@@ -139,6 +139,7 @@ class DecisionService:
         self.agent.load_model(self.model_path)
 
         self._last_timestamp: datetime | None = None
+        self._last_creation_time: float | None = None
         self._last_scenario: str | None = None
         self._last_seed: int | None = None
         self.last_observation: np.ndarray | None = None
@@ -158,6 +159,7 @@ class DecisionService:
         """Remet les charges estimées des nœuds à zéro et oublie le dernier horodatage."""
         self._build_nodes()
         self._last_timestamp = None
+        self._last_creation_time = None
         self._last_scenario = None
         self._last_seed = None
         self.last_observation = None
@@ -207,6 +209,10 @@ class DecisionService:
         if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int)):
             raise ValueError("Le champ 'seed' doit être un entier.")
 
+        creation_time: float | None = None
+        if task_msg.get("creation_time") is not None:
+            creation_time = _require_number(task_msg, "creation_time", allow_zero=True)
+
         return {
             "id": task_id,
             "timestamp": ts,
@@ -216,6 +222,7 @@ class DecisionService:
             "priority": priority_raw,
             "scenario": scenario,
             "seed": seed,
+            "creation_time": creation_time,
         }
 
     def _build_observation_from_parsed(self, parsed: dict[str, Any]) -> np.ndarray:
@@ -260,10 +267,30 @@ class DecisionService:
             self.reset_state()
 
         current_ts = parsed["timestamp"]
-        if self._last_timestamp is not None:
-            elapsed = max(0.0, (current_ts - self._last_timestamp).total_seconds())
-            for node in self._all_nodes:
-                node.advance_time(elapsed)
+        creation_time = parsed["creation_time"]
+
+        if creation_time is not None:
+            if self._last_creation_time is not None:
+                if creation_time < self._last_creation_time:
+                    logger.warning(
+                        "creation_time en recul (%.6f < %.6f) : réinitialisation des charges (nouvel épisode ou désordre).",
+                        creation_time,
+                        self._last_creation_time,
+                    )
+                    self.reset_state()
+                else:
+                    elapsed = creation_time - self._last_creation_time
+                    for node in self._all_nodes:
+                        node.advance_time(elapsed)
+            self._last_creation_time = creation_time
+            self._last_timestamp = current_ts
+        else:
+            if self._last_timestamp is not None:
+                elapsed = max(0.0, (current_ts - self._last_timestamp).total_seconds())
+                for node in self._all_nodes:
+                    node.advance_time(elapsed)
+            self._last_creation_time = None
+            self._last_timestamp = current_ts
 
         obs = self._build_observation_from_parsed(parsed)
         self.last_observation = obs.copy()
@@ -275,7 +302,6 @@ class DecisionService:
         load_delta = parsed["cpu_cycles"] / (chosen_node.cpu_capacity * chosen_node.load_window)
         chosen_node.update_load(load_delta)
 
-        self._last_timestamp = current_ts
         if scenario is not None:
             self._last_scenario = scenario
         if seed is not None:

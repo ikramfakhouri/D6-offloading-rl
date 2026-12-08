@@ -27,6 +27,7 @@ from evaluate import (
     create_env,
     evaluate_agent,
     export_results,
+    resolve_scenarios,
     run_episode,
 )
 
@@ -172,3 +173,14 @@ def test_high_load_has_more_deadline_misses_than_low_load(agent_factory, agent_n
         high_summary[0][f"{COL_DEADLINE_MISS_RATE}_mean"]
         > low_summary[0][f"{COL_DEADLINE_MISS_RATE}_mean"]
     )
+
+
+def test_resolve_scenarios_tous_includes_charge_tres_elevee() -> None:
+    assert "charge_tres_elevee" in SCENARIOS
+    assert SCENARIOS["charge_tres_elevee"] == 15.0
+    assert resolve_scenarios(["tous"]) == [
+        "charge_faible",
+        "charge_moyenne",
+        "charge_elevee",
+        "charge_tres_elevee",
+    ]
