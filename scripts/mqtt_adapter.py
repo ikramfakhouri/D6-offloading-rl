@@ -66,6 +66,7 @@ def build_task_message(task, scenario, seed, ts):
         "priorite": int(task.priority),
         "scenario": scenario,
         "seed": seed,
+        "creation_time": round(float(task.creation_time), 6),  # s simulées
     }
 
 

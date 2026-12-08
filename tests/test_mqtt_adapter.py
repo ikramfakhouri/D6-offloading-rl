@@ -51,3 +51,33 @@ def test_reproductible_pour_une_meme_graine():
     def contenu(messages):
         return [{k: v for k, v in m.items() if k != "timestamp"} for _, m in messages]
     assert contenu(_run_dry(seed=7)) == contenu(_run_dry(seed=7))
+
+
+def test_task_message_includes_creation_time_and_keeps_other_fields():
+    from env.task import Task
+
+    task = Task.generate(
+        task_id=42,
+        data_size=8.5,
+        cpu_cycles=1.8,
+        deadline=0.9,
+        priority=2,
+        creation_time=12.3456789,
+    )
+    msg = adapter.build_task_message(task, "charge_moyenne", 100, "2026-12-08T10:00:00.000Z")
+    assert msg == {
+        "id": "t-000042",
+        "timestamp": "2026-12-08T10:00:00.000Z",
+        "taille": 8.5,
+        "complexite": 1.8,
+        "echeance": 900.0,
+        "priorite": 2,
+        "scenario": "charge_moyenne",
+        "seed": 100,
+        "creation_time": 12.345679,
+    }
+
+    tasks = [m for t, m in _run_dry(tasks=10) if t == "d6/tasks/new"]
+    creation_times = [m["creation_time"] for m in tasks]
+    assert all(isinstance(ct, float) and ct >= 0.0 for ct in creation_times)
+    assert creation_times == sorted(creation_times)
