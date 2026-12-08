@@ -14,13 +14,17 @@ Usage (depuis la racine du dépôt) :
 """
 import argparse
 import json
+import os
+import threading
 import time
+from dataclasses import replace
 from datetime import datetime, timezone
+from pathlib import Path
 
 import numpy as np
 
 from env.environment import ACTIONS
-from scripts.calibrate import SCENARIOS, make_env
+from env.experiment_config import ExperimentConfig
 
 # Les politiques officielles sont celles de P2 ; ici on réutilise celles de la calibration.
 from scripts.calibrate import choose
@@ -88,6 +92,21 @@ def build_result_message(task, info, last_result, agent, ts):
     }
 
 
+ENV_FILE = Path(__file__).resolve().parent.parent / "infra" / ".env"
+
+
+def mqtt_credentials(env_file=ENV_FILE):
+    """Identifiants MQTT : variables d'environnement, sinon infra/.env."""
+    values = {}
+    if env_file.exists():
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            key, sep, value = line.partition("=")
+            if sep and not key.lstrip().startswith("#"):
+                values[key.strip()] = value.strip().strip("\"'")
+    values.update(os.environ)
+    return values.get("MQTT_USER"), values.get("MQTT_PASSWORD")
+
+
 class Publisher:
     def __init__(self, host, port, dry_run):
         self.dry_run = dry_run
@@ -100,8 +119,23 @@ class Publisher:
             self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
         except AttributeError:  # paho-mqtt 1.x
             self.client = mqtt.Client()
+        user, password = mqtt_credentials()
+        if user:
+            self.client.username_pw_set(user, password)
+        answered, result = threading.Event(), []
+
+        def on_connect(client, userdata, flags, reason, *args):
+            result.append(reason)
+            answered.set()
+
+        self.client.on_connect = on_connect
         self.client.connect(host, port, keepalive=60)
         self.client.loop_start()
+        # Sans ce contrôle, un mauvais mot de passe passerait inaperçu.
+        if not answered.wait(10) or result[0] != 0:
+            self.client.loop_stop()
+            raise SystemExit(f"Connexion MQTT refusée ({result[0] if result else 'pas de réponse'}) : "
+                             "vérifiez MQTT_USER et MQTT_PASSWORD dans infra/.env")
 
     def publish(self, topic, payload):
         if self.dry_run:
@@ -119,8 +153,10 @@ class Publisher:
 
 
 def run(policy, scenario, num_tasks, seed, publisher, interval):
-    env = make_env(SCENARIOS[scenario], num_tasks)
-    env.scenario = scenario
+    config = ExperimentConfig.from_yaml(scenario)
+    if num_tasks is not None:
+        config = replace(config, num_tasks=num_tasks)
+    env = config.make_env(random_seed=seed)
     env.reset(seed=seed)
     rng = np.random.default_rng(seed)
     clock = Clock()
@@ -143,14 +179,17 @@ def run(policy, scenario, num_tasks, seed, publisher, interval):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--policy", choices=POLICIES, default="glouton")
-    p.add_argument("--scenario", choices=tuple(SCENARIOS), default="charge_moyenne")
-    p.add_argument("--tasks", type=int, default=200, help="nombre de tâches")
+    p.add_argument("--scenario", choices=ExperimentConfig.available(), default="charge_moyenne")
+    p.add_argument("--tasks", type=int, help="nombre de tâches (défaut : configs/scenarios.yaml)")
     p.add_argument("--seed", type=int, default=100)
     p.add_argument("--host", default="localhost")
     p.add_argument("--port", type=int, default=1883)
     p.add_argument("--interval", type=float, default=0.02, help="pause entre deux tâches (s)")
     p.add_argument("--dry-run", action="store_true", help="affiche les messages sans les publier")
     args = p.parse_args()
+
+    if args.tasks is None:
+        args.tasks = ExperimentConfig.from_yaml(args.scenario).num_tasks
 
     publisher = Publisher(args.host, args.port, args.dry_run)
     try:

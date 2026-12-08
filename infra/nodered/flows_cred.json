@@ -1,0 +1,6 @@
+{
+  "d6broker00001": {
+    "user": "${MQTT_USER}",
+    "password": "${MQTT_PASSWORD}"
+  }
+}
