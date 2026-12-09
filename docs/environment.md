@@ -107,6 +107,7 @@ La récompense est toujours ≤ 0. Le journal des versions testées est dans `do
 | `charge_faible` | 2 | 200 |
 | `charge_moyenne` | 5 | 200 |
 | `charge_elevee` | 10 | 200 |
+| `charge_tres_elevee` | 15 | 200 |
 
 Graines d'entraînement : 0 à 9. Graines d'évaluation : 100 à 107 (jamais utilisées à l'entraînement).
 

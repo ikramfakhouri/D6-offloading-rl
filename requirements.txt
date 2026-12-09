@@ -4,3 +4,4 @@ stable-baselines3
 pytest
 pyyaml
 paho-mqtt
+matplotlib

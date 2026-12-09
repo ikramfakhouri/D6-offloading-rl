@@ -232,6 +232,7 @@ venv/
 
 # Node-RED / données locales
 infra/nodered/node_modules/
+infra/nodered/flows_cred.json
 *.log
 
 # IDE / OS
