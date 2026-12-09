@@ -138,6 +138,7 @@ def train_scenario(
     config: dict[str, Any],
     timesteps_override: int | None = None,
     algo: str = "dqn",
+    tag: str = "",
 ) -> dict[str, Any]:
     """Entraîne un agent (DQN ou PPO) sur un scénario et le compare aux heuristiques."""
     seed = int(config["seed"])
@@ -145,6 +146,7 @@ def train_scenario(
     timesteps = int(timesteps_override if timesteps_override is not None else config["timesteps"])
     eval_seeds = [int(s) for s in config["eval_seeds"]]
     agent_name = ALGOS[algo]
+    suffix = f"_{tag}" if tag else ""
 
     set_global_seeds(seed)
     raw_env = create_env(scenario_name=scenario_name, num_tasks=num_tasks, random_seed=seed)
@@ -158,10 +160,10 @@ def train_scenario(
     callback = EpisodeRewardCallback()
     agent.train(timesteps=timesteps, callback=callback)
 
-    curve_path = RESULTS_DIR / f"learning_curve_{algo}_{scenario_name}.csv"
+    curve_path = RESULTS_DIR / f"learning_curve_{algo}_{scenario_name}{suffix}.csv"
     write_csv(callback.rows, curve_path)
 
-    model_path = MODELS_DIR / f"{algo}_{scenario_name}.zip"
+    model_path = MODELS_DIR / f"{algo}_{scenario_name}{suffix}.zip"
     agent.save_model(model_path)
 
     agents = {**build_default_agents(), agent_name: agent}
@@ -171,7 +173,7 @@ def train_scenario(
         seeds=eval_seeds,
         num_tasks=num_tasks,
     )
-    export_name = scenario_name if algo == "dqn" else f"{scenario_name}_{algo}"
+    export_name = (scenario_name if algo == "dqn" else f"{scenario_name}_{algo}") + suffix
     detail_path, summary_path = export_results(
         detailed_rows=detailed_rows,
         summary_rows=summary_rows,
@@ -238,6 +240,12 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Nombre de timesteps d'entraînement (remplace le YAML).",
     )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="Seed d'entraînement (remplace le YAML).",
+    )    
     return parser.parse_args()
 
 
@@ -246,6 +254,10 @@ def main() -> None:
     args = parse_args()
     config_path = args.config or str(CONFIGS_DIR / f"{args.algo}.yaml")
     config = load_config(config_path)
+    tag = ""
+    if args.seed is not None:
+        config["seed"] = args.seed
+        tag = f"s{args.seed}"
     scenarios = resolve_training_scenarios(args.scenarios, config["scenarios"])
     for scenario_name in scenarios:
         train_scenario(
@@ -253,6 +265,7 @@ def main() -> None:
             config=config,
             timesteps_override=args.timesteps,
             algo=args.algo,
+            tag=tag,
         )
 
 
