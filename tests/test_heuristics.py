@@ -5,6 +5,7 @@ import pytest
 from agents.heuristics import (
     AllCloudAgent,
     AllLocalAgent,
+    AnticipatifAgent,
     GreedyAgent,
     HeuristicAgent,
     RandomAgent,
@@ -63,3 +64,41 @@ def test_greedy_agent_select_action_with_env() -> None:
 
 def test_all_local_strategy_name() -> None:
     assert AllLocalAgent().strategy_name == "tout_local"
+
+
+def test_random_agent_reseed_per_episode_independent() -> None:
+    from evaluate import evaluate_agent
+
+    first = evaluate_agent(
+        RandomAgent(seed=123, reseed_per_episode=True),
+        "aleatoire",
+        "charge_faible",
+        seeds=[100, 101],
+        num_tasks=20,
+    )
+    second = evaluate_agent(
+        RandomAgent(seed=123, reseed_per_episode=True),
+        "aleatoire",
+        "charge_faible",
+        seeds=[101],
+        num_tasks=20,
+    )
+    assert first[1] == second[0]
+
+
+def test_anticipatif_agent_matches_calibrate_choose() -> None:
+    from scripts.calibrate import choose
+
+    env = EdgeCloudEnvironment(num_tasks=25, random_seed=100)
+    obs, _ = env.reset(seed=100)
+    agent = AnticipatifAgent()
+    agent.bind_env(env)
+    assert agent.strategy_name == "anticipatif"
+
+    done = False
+    while not done:
+        expected = choose("anticipatif", env, None)
+        action = agent.select_action(obs)
+        assert type(action) is int
+        assert action == expected
+        obs, _, done, _, _ = env.step(action)
