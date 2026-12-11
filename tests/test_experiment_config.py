@@ -6,7 +6,12 @@ from scripts.calibrate import EVAL_SEEDS, SCENARIOS
 
 
 def test_three_scenarios_available():
-    assert ExperimentConfig.available() == ["charge_faible", "charge_moyenne", "charge_elevee"]
+    assert ExperimentConfig.available() == [
+        "charge_faible",
+        "charge_moyenne",
+        "charge_elevee",
+        "charge_tres_elevee",
+    ]
 
 
 def test_from_yaml_loads_values():

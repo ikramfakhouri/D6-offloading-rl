@@ -15,3 +15,6 @@ scenarios:
   charge_elevee:
     arrival_rate: 10.0
     num_tasks: 200
+  charge_tres_elevee:
+    arrival_rate: 15.0
+    num_tasks: 200

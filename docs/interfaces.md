@@ -42,8 +42,9 @@ Règles communes : JSON en UTF-8, QoS 1, `timestamp` au format ISO 8601 UTC.
 | `complexite` | number | **Gcycles** | `Task.cpu_cycles` |
 | `echeance` | number | **ms** | `Task.deadline` (en s) multiplié par 1000 |
 | `priorite` | integer | 1, 2 ou 3 | `Task.priority` |
-| `scenario` | string | `charge_faible`, `charge_moyenne`, `charge_elevee` | `EdgeCloudEnvironment.scenario` |
+| `scenario` | string | `charge_faible`, `charge_moyenne`, `charge_elevee`, `charge_tres_elevee` | `EdgeCloudEnvironment.scenario` |
 | `seed` | integer | | `EdgeCloudEnvironment.random_seed` |
+| `creation_time` | number (optionnel) | **s** (secondes simulées) | `Task.creation_time` : permet à l'agent de reconstituer le rythme de la simulation |
 
 ```json
 {
@@ -54,7 +55,8 @@ Règles communes : JSON en UTF-8, QoS 1, `timestamp` au format ISO 8601 UTC.
   "echeance": 900,
   "priorite": 2,
   "scenario": "charge_moyenne",
-  "seed": 100
+  "seed": 100,
+  "creation_time": 24.691358
 }
 ```
 
