@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import numpy as np
+import yaml
 
 from agents.heuristics import AllCloudAgent, AllLocalAgent, GreedyAgent, RandomAgent
 from env.environment import EdgeCloudEnvironment
@@ -59,13 +60,18 @@ DEFAULT_SCENARIO = "defaut"
 ALL_SCENARIOS = "tous"
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 
-# Taux d'arrivée (tâches/s) reproduisant scripts/calibrate.py (+ charge_tres_elevee)
-SCENARIOS: dict[str, float] = {
-    "charge_faible": 2.0,
-    "charge_moyenne": 5.0,
-    "charge_elevee": 10.0,
-    "charge_tres_elevee": 15.0,
-}
+SCENARIOS_PATH = Path(__file__).resolve().parent / "configs" / "scenarios.yaml"
+
+
+def _load_scenarios(path: Path = SCENARIOS_PATH) -> dict[str, float]:
+    """Charge les taux d'arrivée des scénarios depuis `configs/scenarios.yaml`."""
+    with path.open("r", encoding="utf-8") as f:
+        cfg = yaml.safe_load(f)
+    return {name: float(params["arrival_rate"]) for name, params in cfg["scenarios"].items()}
+
+
+# Taux d'arrivée (tâches/s) lus depuis configs/scenarios.yaml
+SCENARIOS: dict[str, float] = _load_scenarios()
 
 
 class AgentProtocol(Protocol):

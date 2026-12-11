@@ -51,6 +51,8 @@ docker compose ps
 À faire après la première installation. Cette commande remplace les flows présents dans le conteneur.
 
 ```powershell
+cp nodered/flows_cred.example.json nodered/flows_cred.json
+# modifier le mot de passe MQTT dans nodered/flows_cred.json pour qu'il corresponde à infra/.env
 docker compose cp nodered/flows.json nodered:/data/flows.json
 docker compose cp nodered/flows_cred.json nodered:/data/flows_cred.json
 docker compose restart nodered

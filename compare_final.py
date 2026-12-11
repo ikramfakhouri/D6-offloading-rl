@@ -13,6 +13,7 @@ matplotlib.use("Agg")  # pas de fenêtre : on enregistre seulement des images
 import matplotlib.pyplot as plt
 import numpy as np
 
+from agents.heuristics import AnticipatifAgent
 from agents.rl_agents import DQNAgent, PPOAgent
 from evaluate import (
     COL_AGENT,
@@ -130,16 +131,24 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Comparaison finale des 6 méthodes.")
     parser.add_argument("--seeds", type=int, default=len(DEFAULT_EVAL_SEEDS),
                         help="Nombre de seeds d'évaluation (à partir de 100).")
+    parser.add_argument("--output-dir", type=Path, default=RESULTS_DIR,
+                        help="Dossier de sortie des CSV et graphiques (défaut : results/).")
+    parser.add_argument("--with-anticipatif", action="store_true",
+                        help="Ajoute AnticipatifAgent et le test apparié contre lui.")
     args = parser.parse_args()
     eval_seeds = list(range(100, 100 + args.seeds))
+    output_dir: Path = args.output_dir
 
-    RESULTS_DIR.mkdir(exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
     all_summary: list[dict[str, Any]] = []
     all_paired: list[dict[str, Any]] = []
     all_detail: list[dict[str, Any]] = []
 
     for scenario in SCENARIOS:
         agents = {**build_default_agents(), **load_rl_agents(scenario)}  # agents neufs par scénario
+        if args.with_anticipatif:
+            ant = AnticipatifAgent()
+            agents[ant.strategy_name] = ant
         detailed_rows, _ = compare_agents(
             agents=agents, scenario_name=scenario, seeds=eval_seeds, num_tasks=NUM_TASKS)
         all_detail.extend(detailed_rows)
@@ -163,11 +172,11 @@ def main() -> None:
                     "significantly_better": rew["ci_low"] > 0,
                 })
 
-    write_csv(all_detail, RESULTS_DIR / "final_detail.csv")
-    write_csv(all_summary, RESULTS_DIR / "final_summary.csv")
-    write_csv(all_paired, RESULTS_DIR / "final_paired.csv")
-    plot_bars(all_summary, RESULTS_DIR / "final_bars.png")
-    plot_learning_curves(RESULTS_DIR / "final_learning_curves.png")
+    write_csv(all_detail, output_dir / "final_detail.csv")
+    write_csv(all_summary, output_dir / "final_summary.csv")
+    write_csv(all_paired, output_dir / "final_paired.csv")
+    plot_bars(all_summary, output_dir / "final_bars.png")
+    plot_learning_curves(output_dir / "final_learning_curves.png")
 
     print(f"\n=== Comparaison finale ({len(eval_seeds)} seeds : {eval_seeds[0]} à {eval_seeds[-1]}) ===")
     for scenario in SCENARIOS:

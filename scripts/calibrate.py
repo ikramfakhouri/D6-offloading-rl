@@ -14,6 +14,7 @@ Usage :  python -m scripts.calibrate
 from pathlib import Path
 
 import numpy as np
+import yaml
 
 from env.environment import EdgeCloudEnvironment
 from env.nodes import build_nodes
@@ -21,8 +22,14 @@ from env.task_generator import TaskGenerator
 
 CONFIGS = Path(__file__).resolve().parent.parent / "configs"
 
-# tâches par seconde (les scénarios seront formalisés à la Tâche 8)
-SCENARIOS = {"charge_faible": 2.0, "charge_moyenne": 5.0, "charge_elevee": 10.0}
+def _load_scenarios() -> dict[str, float]:
+    with (CONFIGS / "scenarios.yaml").open("r", encoding="utf-8") as f:
+        cfg = yaml.safe_load(f)
+    return {name: float(params["arrival_rate"]) for name, params in cfg["scenarios"].items()}
+
+
+# tâches par seconde (source unique : configs/scenarios.yaml)
+SCENARIOS = _load_scenarios()
 POLICIES = ("tout_local", "tout_cloud", "aleatoire", "glouton", "anticipatif")
 EVAL_SEEDS = tuple(range(100, 108))   # graines d'évaluation (différentes de l'entraînement)
 

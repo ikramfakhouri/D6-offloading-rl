@@ -81,3 +81,29 @@ def test_task_message_includes_creation_time_and_keeps_other_fields():
     creation_times = [m["creation_time"] for m in tasks]
     assert all(isinstance(ct, float) and ct >= 0.0 for ct in creation_times)
     assert creation_times == sorted(creation_times)
+
+
+def test_dqn_policy_runs_in_dry_run_and_compose_has_rl_profile(tmp_path):
+    import yaml
+    from pathlib import Path
+    from agents.rl_agents import DQNAgent
+    from env.environment import EdgeCloudEnvironment
+
+    env = EdgeCloudEnvironment(num_tasks=10, random_seed=0)
+    env.reset(seed=0)
+    agent = DQNAgent(env=env, seed=0, learning_starts=10, batch_size=8, buffer_size=100)
+    agent.train(timesteps=20)
+    model_path = tmp_path / "dqn_tiny.zip"
+    agent.save_model(model_path)
+
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        adapter.run("DQN", "charge_moyenne", 5, 100, adapter.Publisher("x", 0, True), 0, model_path)
+    lines = buf.getvalue().splitlines()
+    assert len(lines) == 15
+    decisions = [json.loads(l.partition(" ")[2]) for l in lines if l.startswith("d6/decisions")]
+    assert len(decisions) == 5
+    assert all(d["agent"] == "DQN" for d in decisions)
+
+    compose = yaml.safe_load((Path(__file__).resolve().parent.parent / "infra" / "docker-compose.yml").read_text(encoding="utf-8"))
+    assert compose["services"]["decision-service"]["profiles"] == ["rl"]

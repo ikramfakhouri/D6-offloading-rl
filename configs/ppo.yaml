@@ -10,4 +10,4 @@ clip_range: 0.2
 ent_coef: 0.01
 num_tasks: 200
 scenarios: [charge_moyenne, charge_elevee]
-eval_seeds: [0, 1, 2, 3, 4]
+eval_seeds: [100, 101, 102, 103, 104]

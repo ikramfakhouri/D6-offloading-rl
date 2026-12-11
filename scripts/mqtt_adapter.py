@@ -32,7 +32,8 @@ from scripts.calibrate import choose
 TOPIC_TASKS = "d6/tasks/new"
 TOPIC_DECISIONS = "d6/decisions"
 TOPIC_RESULTS = "d6/results"
-POLICIES = ("tout_local", "tout_cloud", "aleatoire", "glouton")
+POLICIES = ("tout_local", "tout_cloud", "aleatoire", "glouton", "DQN", "PPO")
+RL_POLICIES = ("DQN", "PPO")
 
 
 class Clock:
@@ -153,24 +154,34 @@ class Publisher:
         self.client.disconnect()
 
 
-def run(policy, scenario, num_tasks, seed, publisher, interval):
+def _build_rl_agent(policy: str, model_path: str | Path | None):
+    if not model_path:
+        raise ValueError(f"--model-path est requis pour la politique {policy}.")
+    from agents.rl_agents import DQNAgent, PPOAgent
+
+    cls = DQNAgent if policy == "DQN" else PPOAgent
+    return cls(env=None).load_model(model_path)
+
+
+def run(policy, scenario, num_tasks, seed, publisher, interval, model_path=None):
     config = ExperimentConfig.from_yaml(scenario)
     if num_tasks is not None:
         config = replace(config, num_tasks=num_tasks)
     env = config.make_env(random_seed=seed)
-    env.reset(seed=seed)
+    obs, _ = env.reset(seed=seed)
     rng = np.random.default_rng(seed)
+    rl_agent = _build_rl_agent(policy, model_path) if policy in RL_POLICIES else None
     clock = Clock()
     done = False
     while not done:
         task = env.current_task
         publisher.publish(TOPIC_TASKS, build_task_message(task, scenario, seed, clock.now()))
 
-        action = choose(policy, env, rng)
+        action = rl_agent.select_action(obs) if rl_agent is not None else choose(policy, env, rng)
         publisher.publish(TOPIC_DECISIONS,
                           build_decision_message(task, ACTIONS[action], policy, clock.now()))
 
-        _, _, done, _, info = env.step(action)
+        obs, _, done, _, info = env.step(action)
         publisher.publish(TOPIC_RESULTS,
                           build_result_message(task, info, env._last_result, policy, clock.now()))
         if interval > 0:
@@ -186,6 +197,7 @@ def main():
     p.add_argument("--host", default="localhost")
     p.add_argument("--port", type=int, default=1883)
     p.add_argument("--interval", type=float, default=0.02, help="pause entre deux tâches (s)")
+    p.add_argument("--model-path", default=None, help="chemin du modèle .zip pour DQN ou PPO")
     p.add_argument("--dry-run", action="store_true", help="affiche les messages sans les publier")
     args = p.parse_args()
 
@@ -194,7 +206,7 @@ def main():
 
     publisher = Publisher(args.host, args.port, args.dry_run)
     try:
-        run(args.policy, args.scenario, args.tasks, args.seed, publisher, args.interval)
+        run(args.policy, args.scenario, args.tasks, args.seed, publisher, args.interval, args.model_path)
     finally:
         publisher.close()
     if not args.dry_run:

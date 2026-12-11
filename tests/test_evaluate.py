@@ -184,3 +184,16 @@ def test_resolve_scenarios_tous_includes_charge_tres_elevee() -> None:
         "charge_elevee",
         "charge_tres_elevee",
     ]
+
+
+def test_scenarios_single_source_matches_expected_rates() -> None:
+    from scripts.calibrate import SCENARIOS as CALIBRATE_SCENARIOS
+
+    expected = {
+        "charge_faible": 2.0,
+        "charge_moyenne": 5.0,
+        "charge_elevee": 10.0,
+        "charge_tres_elevee": 15.0,
+    }
+    assert SCENARIOS == expected
+    assert CALIBRATE_SCENARIOS == expected
