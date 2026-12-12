@@ -22,6 +22,7 @@ from agents.heuristics import (
     GreedyAgent,
     RandomAgent,
 )
+from cluster.node_worker import NodeQueue
 from env.common import NodeType, Result
 from env.environment import ACTIONS
 from env.experiment_config import ExperimentConfig
@@ -103,6 +104,16 @@ def replay_episode(
 
     agent, is_service = _build_policy(policy, model_path, seed, env)
     reward_calc = RewardCalculator.from_yaml(DEFAULT_REWARD_PATH)
+    local_queue = NodeQueue(
+        node_name="local-0",
+        role="local",
+        cpu_capacity=env.local.cpu_capacity,
+        load_window=env.local.load_window,
+        load_decay_rate=env.local.load_decay_rate,
+        max_load=env.local.max_load,
+        time_scale=time_scale,
+        simulate_sleep=not dry_run,
+    )
 
     ips: dict[int, str] = {}
     if not dry_run:
@@ -115,61 +126,76 @@ def replay_episode(
     rows: list[dict[str, Any]] = []
     prev_creation = 0.0
     done = False
-    while not done:
-        task = env.current_task
-        gap = max(0.0, task.creation_time - prev_creation)
-        prev_creation = task.creation_time
-        if not dry_run and gap > 0 and time_scale > 0:
-            time.sleep(gap / time_scale)
+    try:
+        while not done:
+            task = env.current_task
+            gap = max(0.0, task.creation_time - prev_creation)
+            prev_creation = task.creation_time
+            if not dry_run and gap > 0 and time_scale > 0:
+                time.sleep(gap / time_scale)
 
-        if is_service:
-            ts = (BASE_UTC + timedelta(seconds=task.creation_time)).isoformat().replace("+00:00", "Z")
-            msg = build_task_message(task, scenario, seed, ts)
-            decision = agent.decide(msg)
-            action = DEST_TO_ACTION[decision["cible"]]
-        else:
-            action = agent.select_action(obs)
+            if is_service:
+                ts = (BASE_UTC + timedelta(seconds=task.creation_time)).isoformat().replace("+00:00", "Z")
+                msg = build_task_message(task, scenario, seed, ts)
+                decision = agent.decide(msg)
+                action = DEST_TO_ACTION[decision["cible"]]
+            else:
+                action = agent.select_action(obs)
 
-        obs, sim_reward, done, _, info = env.step(action)
-        sim_delay = float(info["delay"])
-        sim_energy = float(info["energy"])
-        node_id = int(info["node_id"])
+            obs, sim_reward, done, _, info = env.step(action)
+            sim_delay = float(info["delay"])
+            sim_energy = float(info["energy"])
+            node_id = int(info["node_id"])
 
-        if dry_run:
-            real_delay = sim_delay
-        elif action == 0:
-            t0 = time.perf_counter()
-            time.sleep((task.cpu_cycles / env.local.cpu_capacity) / max(time_scale, 1.0))
-            real_delay = (time.perf_counter() - t0) * max(time_scale, 1.0)
-        else:
-            real_delay = _send_to_cluster(ips[node_id], task.data_size, task.cpu_cycles)
+            if dry_run:
+                real_delay = sim_delay
+                wait_time_s = 0.0
+                compute_time_s = sim_delay
+                transfer_time_s = 0.0
+            elif action == 0:
+                rec = local_queue.submit(cycles=task.cpu_cycles, task_id=f"t-{info['task_id']}")
+                wait_time_s = rec.wait_time_s * max(time_scale, 1.0)
+                compute_time_s = rec.compute_time_s * max(time_scale, 1.0)
+                transfer_time_s = 0.0
+                real_delay = wait_time_s + compute_time_s
+            else:
+                real_delay = _send_to_cluster(ips[node_id], task.data_size, task.cpu_cycles)
+                wait_time_s = 0.0
+                compute_time_s = real_delay
+                transfer_time_s = 0.0
 
-        real_result = Result(
-            node_id=node_id,
-            node_type=NodeType(action),
-            delay=real_delay,
-            compute_time=real_delay,
-            transfer_time=0.0,
-            energy=sim_energy,
-            deadline_missed=real_delay > task.deadline,
-        )
-        real_reward = reward_calc.reward(real_result, task)
+            real_result = Result(
+                node_id=node_id,
+                node_type=NodeType(action),
+                delay=real_delay,
+                compute_time=compute_time_s,
+                transfer_time=transfer_time_s,
+                energy=sim_energy,
+                deadline_missed=real_delay > task.deadline,
+            )
+            real_reward = reward_calc.reward(real_result, task)
 
-        rows.append(
-            {
-                "task_id": int(info["task_id"]),
-                "cible": str(info["destination"]),
-                "node_id": node_id,
-                "sim_delay_s": sim_delay,
-                "real_delay_s": real_delay,
-                "sim_energy_j": sim_energy,
-                "real_energy_j": sim_energy,
-                "sim_deadline_missed": bool(info["deadline_missed"]),
-                "real_deadline_missed": bool(real_result.deadline_missed),
-                "sim_reward": float(sim_reward),
-                "real_reward": float(real_reward),
-            }
-        )
+            rows.append(
+                {
+                    "task_id": int(info["task_id"]),
+                    "cible": str(info["destination"]),
+                    "node_id": node_id,
+                    "sim_delay_s": sim_delay,
+                    "real_delay_s": real_delay,
+                    "wait_time_s": wait_time_s,
+                    "compute_time_s": compute_time_s,
+                    "transfer_time_s": transfer_time_s,
+                    "sim_energy_j": sim_energy,
+                    "real_energy_j": sim_energy,
+                    "energy_source": "estimated_p1",
+                    "sim_deadline_missed": bool(info["deadline_missed"]),
+                    "real_deadline_missed": bool(real_result.deadline_missed),
+                    "sim_reward": float(sim_reward),
+                    "real_reward": float(real_reward),
+                }
+            )
+    finally:
+        local_queue.close()
 
     output_dir.mkdir(parents=True, exist_ok=True)
     out_path = output_dir / f"replay_{policy}_{scenario}_{seed}.csv"
