@@ -29,6 +29,7 @@ DEFAULT_MODEL_PATH = ROOT_DIR / "models" / "dqn_charge_moyenne.zip"
 
 TOPIC_TASKS = "d6/tasks/new"
 TOPIC_DECISIONS = "d6/decisions"
+TOPIC_NODE_LOADS = "d6/nodes/load"
 MQTT_QOS = 1
 
 DEFAULT_MQTT_HOST = "localhost"
@@ -143,6 +144,9 @@ class DecisionService:
         self._last_scenario: str | None = None
         self._last_seed: int | None = None
         self.last_observation: np.ndarray | None = None
+        self._live_loads: dict[str, float] | None = None
+        self._live_loads_ts: float | None = None
+        self.load_ttl_s: float = 5.0
         self._build_nodes()
 
     def _build_nodes(self) -> None:
@@ -163,6 +167,34 @@ class DecisionService:
         self._last_scenario = None
         self._last_seed = None
         self.last_observation = None
+        self._live_loads = None
+        self._live_loads_ts = None
+
+    def update_node_loads(self, loads: dict[str, float], timestamp: float | None = None) -> None:
+        """Met à jour les charges mesurées depuis le cluster (d6/nodes/load)."""
+        required = ("load_local", "load_edge_1", "load_edge_2", "load_cloud")
+        if not all(k in loads for k in required):
+            raise ValueError(f"Charges manquantes dans d6/nodes/load : attendu {required}")
+        self._live_loads = {k: float(np.clip(float(loads[k]), 0.0, 0.95)) for k in required}
+        self._live_loads_ts = time.monotonic() if timestamp is None else float(timestamp)
+
+    def _current_loads(self) -> tuple[float, float, float, float]:
+        """Retourne les 4 charges (mesurées si fraîches, sinon estimées via P1)."""
+        if self._live_loads is not None and self._live_loads_ts is not None:
+            age = time.monotonic() - self._live_loads_ts
+            if 0.0 <= age <= self.load_ttl_s:
+                return (
+                    self._live_loads["load_local"],
+                    self._live_loads["load_edge_1"],
+                    self._live_loads["load_edge_2"],
+                    self._live_loads["load_cloud"],
+                )
+        return (
+            self.local.current_load,
+            self.edges[0].current_load,
+            self.edges[1].current_load,
+            self.cloud.current_load,
+        )
 
     def _select_node(self, action: int):
         """Retourne le nœud correspondant à l'action (edge = le moins chargé)."""
@@ -227,16 +259,17 @@ class DecisionService:
 
     def _build_observation_from_parsed(self, parsed: dict[str, Any]) -> np.ndarray:
         """Construit le vecteur Box(8,) float32 normalisé comme EdgeCloudEnvironment."""
+        load_local, load_edge_1, load_edge_2, load_cloud = self._current_loads()
         obs = np.array(
             [
                 parsed["data_size"] / self._norm["data_size_max"],
                 parsed["cpu_cycles"] / self._norm["cpu_cycles_max"],
                 parsed["deadline_s"] / self._norm["deadline_max"],
                 parsed["priority"] / self._norm["priority_max"],
-                self.local.current_load,
-                self.edges[0].current_load,
-                self.edges[1].current_load,
-                self.cloud.current_load,
+                load_local,
+                load_edge_1,
+                load_edge_2,
+                load_cloud,
             ],
             dtype=np.float32,
         )
@@ -377,8 +410,9 @@ def run_mqtt(
 
     def on_connect(cli, _userdata, _flags, reason_code, *_args) -> None:
         if reason_code == 0:
-            logger.info("Connecté à Mosquitto (%s:%d), abonnement à %s.", host, port, TOPIC_TASKS)
+            logger.info("Connecté à Mosquitto (%s:%d), abonnement à %s et %s.", host, port, TOPIC_TASKS, TOPIC_NODE_LOADS)
             cli.subscribe(TOPIC_TASKS, qos=MQTT_QOS)
+            cli.subscribe(TOPIC_NODE_LOADS, qos=MQTT_QOS)
         else:
             logger.error("Connexion MQTT refusée (code=%s).", reason_code)
 
@@ -389,6 +423,9 @@ def run_mqtt(
     def on_message(cli, _userdata, msg) -> None:
         try:
             payload = json.loads(msg.payload.decode("utf-8"))
+            if msg.topic == TOPIC_NODE_LOADS:
+                service.update_node_loads(payload)
+                return
             decision = service.decide(payload)
             cli.publish(TOPIC_DECISIONS, json.dumps(decision, ensure_ascii=False), qos=MQTT_QOS)
         except Exception as exc:

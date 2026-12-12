@@ -1,46 +1,70 @@
-# Services de test réalistes du cluster D6 : la capacité CPU est partagée entre
-# les requêtes simultanées (une requête supplémentaire ralentit les autres).
+# Services réalistes du cluster D6 : file FIFO + modèle de congestion P1 (env/nodes.py).
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: d6-worker-code-realistic
 data:
   server.py: |
-    import json, os, threading, time
+    import json, math, os, queue, threading, time
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from urllib.parse import urlparse, parse_qs
 
     CAPACITY = float(os.environ.get("CAPACITY_GCYCLES_S", "8"))
     ROLE = os.environ.get("NODE_ROLE", "edge")
     NODE = os.environ.get("NODE_NAME", "?")
-    TICK = 0.01
+    LOAD_WINDOW = float(os.environ.get("LOAD_WINDOW", "1.0"))
+    LOAD_DECAY_RATE = float(os.environ.get("LOAD_DECAY_RATE", "0.5"))
+    MAX_LOAD = float(os.environ.get("MAX_LOAD", "0.95"))
 
     lock = threading.Lock()
-    active = {}
-    next_id = 0
+    current_load = 0.0
+    last_update = time.monotonic()
+    pending_cycles = 0.0
+    active_task = None
+    task_q = queue.Queue()
 
-    def scheduler_loop():
-        last = time.monotonic()
+    def decay_locked(now):
+        global current_load, last_update
+        dt = max(0.0, now - last_update)
+        if dt > 0.0:
+            current_load *= math.exp(-LOAD_DECAY_RATE * dt)
+            last_update = now
+
+    def worker_loop():
+        global current_load, last_update, pending_cycles, active_task
         while True:
-            time.sleep(TICK)
-            now = time.monotonic()
-            dt = now - last
-            last = now
+            item = task_q.get()
+            cycles = item["cycles"]
             with lock:
-                n = len(active)
-                if n == 0:
-                    continue
-                share = (CAPACITY / n) * dt
-                done = []
-                for req_id, state in active.items():
-                    state["rem"] -= share
-                    if state["rem"] <= 0:
-                        done.append(req_id)
-                for req_id in done:
-                    active[req_id]["event"].set()
-                    del active[req_id]
+                start_t = time.monotonic()
+                active_task = item["task_id"]
+                decay_locked(start_t)
+                load_before = current_load
+                available = CAPACITY * (1.0 - load_before)
+                compute_s = cycles / available if cycles > 0 else 0.0
+                delta = cycles / (CAPACITY * LOAD_WINDOW)
+                current_load = min(MAX_LOAD, max(0.0, current_load + delta))
+                load_after = current_load
+                last_update = start_t
+            if compute_s > 0:
+                time.sleep(compute_s)
+            end_t = time.monotonic()
+            with lock:
+                pending_cycles = max(0.0, pending_cycles - cycles)
+                active_task = None
+            wait_s = max(0.0, start_t - item["q_entry"])
+            item["res"] = {
+                "role": ROLE, "node": NODE, "task_id": item["task_id"],
+                "bytes": item["bytes"], "cycles": cycles, "capacity": CAPACITY,
+                "load_before": round(load_before, 6), "load_after": round(load_after, 6),
+                "wait_ms": round(wait_s * 1000.0, 3),
+                "compute_ms": round(compute_s * 1000.0, 3),
+                "server_ms": round((wait_s + compute_s) * 1000.0, 3),
+            }
+            item["ev"].set()
+            task_q.task_done()
 
-    threading.Thread(target=scheduler_loop, daemon=True).start()
+    threading.Thread(target=worker_loop, daemon=True).start()
 
     class Handler(BaseHTTPRequestHandler):
         def _reply(self, code, payload):
@@ -52,11 +76,17 @@ data:
             self.wfile.write(body)
 
         def do_GET(self):
-            self._reply(200, {"status": "ok", "role": ROLE, "node": NODE, "mode": "shared"})
+            with lock:
+                decay_locked(time.monotonic())
+                self._reply(200, {
+                    "status": "ok", "role": ROLE, "node": NODE,
+                    "capacity": CAPACITY, "current_load": round(current_load, 6),
+                    "queue_length": task_q.qsize(), "pending_cycles": round(pending_cycles, 6),
+                    "active_task": active_task, "timestamp": time.time(),
+                })
 
         def do_POST(self):
-            global next_id
-            start = time.time()
+            global pending_cycles
             length = int(self.headers.get("Content-Length", 0))
             received = 0
             while received < length:
@@ -66,18 +96,15 @@ data:
                 received += len(chunk)
             query = parse_qs(urlparse(self.path).query)
             cycles = float(query.get("cycles", ["0"])[0])
-            if cycles > 0:
-                ev = threading.Event()
-                with lock:
-                    next_id += 1
-                    req_id = next_id
-                    active[req_id] = {"rem": cycles, "event": ev}
-                ev.wait()
-            self._reply(200, {
-                "role": ROLE, "node": NODE, "bytes": received,
-                "cycles": cycles, "capacity": CAPACITY,
-                "server_ms": round(1000 * (time.time() - start), 3),
-            })
+            task_id = query.get("task_id", ["task"])[0]
+            ev = threading.Event()
+            with lock:
+                pending_cycles += cycles
+                q_entry = time.monotonic()
+            item = {"task_id": task_id, "cycles": cycles, "bytes": received, "q_entry": q_entry, "ev": ev}
+            task_q.put(item)
+            ev.wait()
+            self._reply(200, item["res"])
 
         def log_message(self, *args):
             pass
