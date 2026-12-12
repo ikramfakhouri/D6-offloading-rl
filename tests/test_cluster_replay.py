@@ -16,7 +16,8 @@ def test_worker_realistic_yaml_is_valid() -> None:
     docs = list(yaml.safe_load_all((ROOT_DIR / "cluster" / "worker_realistic.yaml").read_text(encoding="utf-8")))
     assert len(docs) == 3
     assert docs[0]["kind"] == "ConfigMap"
-    assert "CAPACITY / n" in docs[0]["data"]["server.py"]
+    assert "task_q" in docs[0]["data"]["server.py"]
+    assert "LOAD_DECAY_RATE" in docs[0]["data"]["server.py"]
 
 
 def test_replay_dry_run_creates_expected_csv(tmp_path: Path) -> None:
