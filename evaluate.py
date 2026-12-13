@@ -72,6 +72,10 @@ def _load_scenarios(path: Path = SCENARIOS_PATH) -> dict[str, float]:
 
 # Taux d'arrivée (tâches/s) lus depuis configs/scenarios.yaml
 SCENARIOS: dict[str, float] = _load_scenarios()
+CONTENTION_SCENARIOS: dict[str, float] = {
+    "charge_elevee_lien": SCENARIOS["charge_elevee"],
+    "charge_tres_elevee_lien": SCENARIOS["charge_tres_elevee"],
+}
 
 
 class AgentProtocol(Protocol):
@@ -140,9 +144,11 @@ def resolve_arrival_rate(scenario_name: str) -> float | None:
     """Retourne le taux d'arrivée associé à `scenario_name`, ou None pour `defaut`."""
     if scenario_name in SCENARIOS:
         return SCENARIOS[scenario_name]
+    if scenario_name in CONTENTION_SCENARIOS:
+        return CONTENTION_SCENARIOS[scenario_name]
     if scenario_name == DEFAULT_SCENARIO:
         return None
-    valid = [DEFAULT_SCENARIO, *SCENARIOS.keys()]
+    valid = [DEFAULT_SCENARIO, *SCENARIOS.keys(), *CONTENTION_SCENARIOS.keys()]
     raise ValueError(f"Scénario inconnu : {scenario_name!r}. Choix possibles : {valid}.")
 
 
@@ -152,10 +158,18 @@ def create_env(
     random_seed: int = 0,
     nodes_path: str | Path | None = None,
     tasks_path: str | Path | None = None,
+    env_kind: str = "base",
 ) -> EdgeCloudEnvironment:
-    """Crée un EdgeCloudEnvironment et applique l'arrival_rate du scénario si défini."""
+    """Crée un EdgeCloudEnvironment (ou ContentionEnv) et applique l'arrival_rate."""
     arrival_rate = resolve_arrival_rate(scenario_name)
-    env = EdgeCloudEnvironment(
+    use_contention = env_kind == "contention" or scenario_name in CONTENTION_SCENARIOS
+    if use_contention:
+        from contention.env import ContentionEnv
+
+        env_cls = ContentionEnv
+    else:
+        env_cls = EdgeCloudEnvironment
+    env = env_cls(
         num_tasks=num_tasks,
         random_seed=random_seed,
         nodes_path=nodes_path,

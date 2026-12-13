@@ -88,6 +88,8 @@ class GreedyAgent(HeuristicAgent):
             raise RuntimeError(
                 "Aucun environnement lié à GreedyAgent : appelez bind_env(env) d'abord."
             )
+        if hasattr(self._env, "estimate_delay"):
+            return [float(self._env.estimate_delay(task, a)) for a in (LOCAL, EDGE, CLOUD)]
         best_edge = min(self._env.edges, key=lambda node: node.current_load)
         candidates = (self._env.local, best_edge, self._env.cloud)
         return [float(node.estimate_execution_time(task)) for node in candidates]
