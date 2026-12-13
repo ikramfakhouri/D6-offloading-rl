@@ -135,7 +135,10 @@ def main() -> None:
                         help="Dossier de sortie des CSV et graphiques (défaut : results/).")
     parser.add_argument("--with-anticipatif", action="store_true",
                         help="Ajoute AnticipatifAgent et le test apparié contre lui.")
+    parser.add_argument("--scenarios", nargs="+", default=None,
+                        help="Scénarios à comparer (défaut : charge_moyenne, charge_elevee).")
     args = parser.parse_args()
+    scenarios = list(args.scenarios) if args.scenarios else list(SCENARIOS)
     eval_seeds = list(range(100, 100 + args.seeds))
     output_dir: Path = args.output_dir
 
@@ -144,7 +147,7 @@ def main() -> None:
     all_paired: list[dict[str, Any]] = []
     all_detail: list[dict[str, Any]] = []
 
-    for scenario in SCENARIOS:
+    for scenario in scenarios:
         agents = {**build_default_agents(), **load_rl_agents(scenario)}  # agents neufs par scénario
         if args.with_anticipatif:
             ant = AnticipatifAgent()
@@ -172,14 +175,15 @@ def main() -> None:
                     "significantly_better": rew["ci_low"] > 0,
                 })
 
-    write_csv(all_detail, output_dir / "final_detail.csv")
-    write_csv(all_summary, output_dir / "final_summary.csv")
-    write_csv(all_paired, output_dir / "final_paired.csv")
-    plot_bars(all_summary, output_dir / "final_bars.png")
-    plot_learning_curves(output_dir / "final_learning_curves.png")
+    suffix = "_lien" if all(s.endswith("_lien") for s in scenarios) else ""
+    write_csv(all_detail, output_dir / f"final_detail{suffix}.csv")
+    write_csv(all_summary, output_dir / f"final_summary{suffix}.csv")
+    write_csv(all_paired, output_dir / f"final_paired{suffix}.csv")
+    plot_bars(all_summary, output_dir / f"final_bars{suffix}.png")
+    plot_learning_curves(output_dir / f"final_learning_curves{suffix}.png")
 
     print(f"\n=== Comparaison finale ({len(eval_seeds)} seeds : {eval_seeds[0]} à {eval_seeds[-1]}) ===")
-    for scenario in SCENARIOS:
+    for scenario in scenarios:
         print(f"\n--- {scenario} ---")
         print(f"{'Agent':12s} {'Reward (moy ± std)':>24s} {'Deadlines ratées':>20s}")
         for r in sorted((r for r in all_summary if r["scenario"] == scenario),
