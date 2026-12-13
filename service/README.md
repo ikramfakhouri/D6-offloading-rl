@@ -89,4 +89,5 @@ Exemple de bloc à ajouter dans `infra/docker-compose.yml` (côté P3) :
 ## Limites connues
 
 - **Charge estimée, non mesurée :** les messages `d6/tasks/new` ne contiennent pas les charges réelles des nœuds. Le service les estime en mémoire via le modèle mathématique de `env/nodes.py` (hausse après décision, décroissance exponentielle entre tâches).
+- **Détection automatique 8 / 11 valeurs :** si le modèle chargé attend 11 valeurs (`ContentionEnv`, scénarios `_lien`), le service ajoute automatiquement les 3 attentes de lien normalisées (`[cloud, edge-0, edge-1]`). Sinon (8 valeurs), le comportement reste inchangé.
 - **Temps simulé vs horloge réelle :** si le champ optionnel `creation_time` (secondes simulées) est présent, la décroissance utilise `creation_time` (indépendamment de l'horloge réelle `timestamp`). Si `creation_time` recule par rapport au message précédent (nouvel épisode ou désordre), le service réinitialise les charges (`reset_state()`). Si `creation_time` est absent, la décroissance se base sur l'écart entre `timestamp` ISO.
