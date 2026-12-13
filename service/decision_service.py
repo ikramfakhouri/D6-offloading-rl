@@ -19,6 +19,7 @@ import numpy as np
 import yaml
 
 from agents.rl_agents import DQNAgent, PPOAgent
+from contention.env import LINK_WAIT_NORM_S
 from env.environment import ACTIONS
 from env.nodes import build_nodes
 
@@ -138,9 +139,15 @@ class DecisionService:
         agent_cls = AGENT_CLASSES[self.agent_type]
         self.agent = agent_cls(env=None, device="cpu")
         self.agent.load_model(self.model_path)
+        obs_shape = tuple(self.agent.model.observation_space.shape)
+        self.obs_dim = int(obs_shape[0])
+        if self.obs_dim not in (8, 11):
+            raise ValueError(f"Dimension d'observation non supportée : {self.obs_dim} (attendu 8 ou 11).")
 
         self._last_timestamp: datetime | None = None
         self._last_creation_time: float | None = None
+        self._sim_time_s: float = 0.0
+        self._link_free_at: dict[int, float] = {1: 0.0, 2: 0.0, 3: 0.0}
         self._last_scenario: str | None = None
         self._last_seed: int | None = None
         self.last_observation: np.ndarray | None = None
@@ -160,10 +167,12 @@ class DecisionService:
         self._all_nodes = [self.local, *self.edges, self.cloud]
 
     def reset_state(self) -> None:
-        """Remet les charges estimées des nœuds à zéro et oublie le dernier horodatage."""
+        """Remet les charges estimées et les liens à zéro et oublie le dernier horodatage."""
         self._build_nodes()
         self._last_timestamp = None
         self._last_creation_time = None
+        self._sim_time_s = 0.0
+        self._link_free_at = {1: 0.0, 2: 0.0, 3: 0.0}
         self._last_scenario = None
         self._last_seed = None
         self.last_observation = None
@@ -257,10 +266,14 @@ class DecisionService:
             "creation_time": creation_time,
         }
 
-    def _build_observation_from_parsed(self, parsed: dict[str, Any]) -> np.ndarray:
-        """Construit le vecteur Box(8,) float32 normalisé comme EdgeCloudEnvironment."""
+    def _build_observation_from_parsed(
+        self,
+        parsed: dict[str, Any],
+        t_now: float | None = None,
+    ) -> np.ndarray:
+        """Construit le vecteur Box(8,) ou Box(11,) float32 normalisé."""
         load_local, load_edge_1, load_edge_2, load_cloud = self._current_loads()
-        obs = np.array(
+        base = np.array(
             [
                 parsed["data_size"] / self._norm["data_size_max"],
                 parsed["cpu_cycles"] / self._norm["cpu_cycles_max"],
@@ -273,12 +286,25 @@ class DecisionService:
             ],
             dtype=np.float32,
         )
-        return np.clip(obs, 0.0, 1.0)
+        base = np.clip(base, 0.0, 1.0)
+        if self.obs_dim == 8:
+            return base
+        t_ref = self._sim_time_s if t_now is None else t_now
+        waits = np.array(
+            [
+                max(0.0, self._link_free_at[3] - t_ref) / LINK_WAIT_NORM_S,
+                max(0.0, self._link_free_at[1] - t_ref) / LINK_WAIT_NORM_S,
+                max(0.0, self._link_free_at[2] - t_ref) / LINK_WAIT_NORM_S,
+            ],
+            dtype=np.float32,
+        )
+        return np.concatenate([base, np.clip(waits, 0.0, 1.0)]).astype(np.float32)
 
     def build_observation(self, task_msg: dict[str, Any]) -> np.ndarray:
-        """Valide `task_msg` et renvoie l'observation normalisée (8,) float32."""
+        """Valide `task_msg` et renvoie l'observation normalisée (8,) ou (11,) float32."""
         parsed = self._validate_and_extract(task_msg)
-        return self._build_observation_from_parsed(parsed)
+        t_now = parsed["creation_time"] if parsed["creation_time"] is not None else self._sim_time_s
+        return self._build_observation_from_parsed(parsed, t_now=t_now)
 
     def decide(self, task_msg: dict[str, Any]) -> dict[str, str]:
         """Met à jour les charges estimées, prédit l'action et retourne la décision."""
@@ -316,22 +342,29 @@ class DecisionService:
                     for node in self._all_nodes:
                         node.advance_time(elapsed)
             self._last_creation_time = creation_time
+            self._sim_time_s = creation_time
             self._last_timestamp = current_ts
+            t_now = creation_time
         else:
             if self._last_timestamp is not None:
                 elapsed = max(0.0, (current_ts - self._last_timestamp).total_seconds())
                 for node in self._all_nodes:
                     node.advance_time(elapsed)
+                self._sim_time_s += elapsed
             self._last_creation_time = None
             self._last_timestamp = current_ts
+            t_now = self._sim_time_s
 
-        obs = self._build_observation_from_parsed(parsed)
+        obs = self._build_observation_from_parsed(parsed, t_now=t_now)
         self.last_observation = obs.copy()
         action = self.agent.select_action(obs)
         if action not in ACTIONS:
             raise ValueError(f"Action invalide prédite : {action!r}")
 
         chosen_node = self._select_node(action)
+        if self.obs_dim == 11 and action != ACTION_LOCAL:
+            tx_duration = parsed["data_size"] / float(chosen_node.link.bandwidth)
+            self._link_free_at[chosen_node.node_id] = max(t_now, self._link_free_at[chosen_node.node_id]) + tx_duration
         load_delta = parsed["cpu_cycles"] / (chosen_node.cpu_capacity * chosen_node.load_window)
         chosen_node.update_load(load_delta)
 
