@@ -95,3 +95,21 @@ Voir [cluster/README.md](cluster/README.md).
 - [Architecture et diagrammes de séquence](docs/architecture.md)
 - [Contrat d'interface MQTT](docs/interfaces.md)
 - [Environnement de simulation](docs/environment.md)
+
+## Visualisation Grafana des résultats finaux
+
+1. Copier `infra/.env.example` vers `infra/.env` et renseigner les identifiants locaux.
+2. Démarrer la pile Docker (`Mosquitto`, `Node-RED`, `InfluxDB`, `Grafana`) :
+
+```powershell
+docker compose -f infra/docker-compose.yml up -d
+```
+
+3. Publier les 21 CSV finaux de `results/rejeu_lien/` (mode `deterministic`, base fixe `2026-12-13T12:00:00Z`) :
+
+```powershell
+.venv\Scripts\python.exe viz\publish_replay.py (Get-ChildItem results\rejeu_lien\replay_*.csv) --source real --time-mode deterministic
+.venv\Scripts\python.exe viz\publish_replay.py (Get-ChildItem results\rejeu_lien\replay_*.csv) --source sim --time-mode deterministic
+```
+
+4. Ouvrir `http://localhost:3000/d/d6-offloading` (plage par défaut `2026-12-13 11:55:00` → `12:10:00` UTC).
